@@ -3,7 +3,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { createHash } from 'node:crypto';
 
 export interface RuntimeBundle { protocol: 2; sha256: string; files: Record<string, string> }
-const names = ['daemon.mjs', 'log-sources.mjs', 'remote-bridge.mjs', 'shared.mjs', 'slurm-watch.mjs', 'supervisor.mjs', 'windows-tree.mjs'];
+const names = ['cron.mjs', 'daemon.mjs', 'log-sources.mjs', 'remote-bridge.mjs', 'scheduler.mjs', 'shared.mjs', 'slurm-watch.mjs', 'supervisor.mjs', 'windows-tree.mjs'];
 export function runtimeDigest(files: Record<string, string>): string {
   return createHash('sha256').update(JSON.stringify(Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))))).digest('hex');
 }

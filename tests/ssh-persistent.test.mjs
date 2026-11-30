@@ -3,8 +3,18 @@ import { EventEmitter } from 'node:events';
 import { hostImport } from './helpers/paths.mjs';
 const {createJiti}=await hostImport('pi-coding-agent/dist/core/extensions/jiti-loader.js');
 const {persistentBackground,persistentRouteId,runtimeDigest,validateRuntime}=await createJiti(import.meta.url).import('../src/ssh/persistent-background.ts');
-const files=Object.fromEntries(['daemon.mjs','shared.mjs','supervisor.mjs','windows-tree.mjs','remote-bridge.mjs','log-sources.mjs','slurm-watch.mjs'].map(k=>[k,'test']));
+const files=Object.fromEntries(['cron.mjs','scheduler.mjs','daemon.mjs','shared.mjs','supervisor.mjs','windows-tree.mjs','remote-bridge.mjs','log-sources.mjs','slurm-watch.mjs'].map(k=>[k,'test']));
 const bundle={protocol:2,files,sha256:runtimeDigest(files)};
+const validated = validateRuntime(bundle);
+assert.deepEqual(validated, bundle);
+assert.notEqual(validated.files, bundle.files);
+for (const missing of [['cron.mjs'], ['scheduler.mjs'], ['cron.mjs','scheduler.mjs']]) {
+  const incomplete = Object.fromEntries(Object.entries(files).filter(([name]) => !missing.includes(name)));
+  assert.throws(()=>validateRuntime({...bundle,files:incomplete,sha256:runtimeDigest(incomplete)}), /Invalid persistent/);
+}
+assert.throws(()=>validateRuntime({...bundle,protocol:1}), /Invalid persistent/);
+assert.throws(()=>validateRuntime({...bundle,sha256:undefined}), /Invalid persistent/);
+assert.throws(()=>validateRuntime({...bundle,files:{...files,'scheduler.mjs':'tampered'}}), /Invalid persistent/);
 assert.throws(()=>validateRuntime({...bundle,sha256:'bad'}));
 assert.equal(persistentRouteId({username:'a',host:'h',port:22,password:'one'}),persistentRouteId({username:'a',host:'h',port:22,password:'two'}));
 assert.notEqual(persistentRouteId({username:'a',host:'h',port:22}),persistentRouteId({username:'b',host:'h',port:22}));
