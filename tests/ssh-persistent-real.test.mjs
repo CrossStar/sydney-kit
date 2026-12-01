@@ -15,7 +15,8 @@ const source=process.env.SYDNEY_BG_ROOT || '/home/sydney/Workspace/projects/pi-b
 const files=Object.fromEntries(['cron.mjs','scheduler.mjs','daemon.mjs','shared.mjs','supervisor.mjs','windows-tree.mjs','remote-bridge.mjs','log-sources.mjs','slurm-watch.mjs'].map(n=>[n,fs.readFileSync(path.join(source,'src/persistent',n),'utf8')]));
 const bundle={protocol:2,files,sha256:runtimeDigest(files)};
 let daemon;
-let loseStartReply = true;
+let loseStartReply = true, loseRunReply = false;
+const lost = request => (request?.method==='start' && loseStartReply) || (request?.method==='schedule' && request.params.action==='run_now' && loseRunReply);
 const connect=async()=>{
  const client=new EventEmitter();
  client.destroy=()=>client.emit('close');
@@ -23,10 +24,10 @@ const connect=async()=>{
   const child=spawn('/bin/bash',['-c',command],{env});
   const stream=new EventEmitter();stream.stderr=child.stderr;
   stream.end=input=>{stream.request=JSON.parse(input);child.stdin.end(input)};stream.close=()=>child.kill();
-  let output='';child.stdout.on('data',b=>{output+=b;if (!(stream.request?.method==='start' && loseStartReply)) stream.emit('data',b)});
+  let output='';child.stdout.on('data',b=>{output+=b;if (!lost(stream.request)) stream.emit('data',b)});
   child.on('error',e=>stream.emit('error',e));
   child.on('exit',(code,signal)=>stream.emit('exit',code,signal));
-   child.on('close',(code,signal)=>{try{const x=JSON.parse(output);if(x.result?.protocol==='pi-background-tasks-remote')daemon=x.result;}catch{}if(stream.request?.method==='start' && loseStartReply){loseStartReply=false;client.emit('error',new Error('simulated disconnect after admission'));}stream.emit('close',code,signal)});
+   child.on('close',(code,signal)=>{try{const x=JSON.parse(output);if(x.result?.protocol==='pi-background-tasks-remote')daemon=x.result;}catch{}if(lost(stream.request)){loseStartReply=false;loseRunReply=false;client.emit('error',new Error('simulated disconnect after admission'));}stream.emit('close',code,signal)});
   callback(null,stream);
  };
  return client;
@@ -55,6 +56,28 @@ try {
  assert.equal(Buffer.from((await b.logs('survives',0,100,'A')).data,'base64').toString(),'hello');
  await b.cancel('survives','A');
  assert.equal(fs.readFileSync(path.join(root,'counter'),'utf8'),'x');
+ const schedule=await b.schedule({action:'create',ownerSession:'A',cron:'0 0 1 1 *',launch:{cwd:root,name:'scheduled',command:'printf scheduled; printf x >> schedule-counter',shell:'/bin/bash',args:['-c']}});
+ assert.equal(schedule.cwd,root);assert.equal(schedule.ownerSession,'A');
+ const request={scheduleId:schedule.id,ownerSession:'A'};
+ assert.equal((await b.schedule({action:'list',ownerSession:'A',cwd:root})).records.length,1);
+ assert.equal((await b.schedule({action:'list',ownerSession:'B',cwd:root})).records.length,0);
+ await assert.rejects(b.schedule({...request,action:'run_now',ownerSession:'B'}),/ownership mismatch/i);
+ assert.equal((await b.schedule({...request,action:'pause'})).paused,true);
+ assert.equal((await b.schedule({...request,action:'resume'})).paused,false);
+ loseRunReply=true;
+ await assert.rejects(b.schedule({...request,action:'run_now'}),/simulated disconnect/);
+ let run;
+ for(let i=0;i<100;i++) {
+  run=await b.get(`${schedule.id}-1`,'A');
+  if(run?.status==='completed') break;
+  await new Promise(resolve=>setTimeout(resolve,20));
+ }
+ assert.equal(run.status,'completed');
+ assert.equal(Buffer.from((await b.logs(run.id,0,100,'A')).data,'base64').toString(),'scheduled');
+ assert.equal(fs.readFileSync(path.join(root,'schedule-counter'),'utf8'),'x');
+ assert.equal((await b.schedule({...request,action:'get'})).runIndex,1);
+ assert.equal((await b.schedule({...request,action:'delete'})).deleted,true);
+ console.log('PASS real scheduling ownership, logs and lost run_now reply without replay');
  console.log('PASS real bootstrap/bridge concurrent deployment and adapter reconnect');
 } finally {
  try {await adapter?.cancel('survives')}catch{}

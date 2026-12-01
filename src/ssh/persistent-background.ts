@@ -116,6 +116,7 @@ export function persistentBackground(connect: () => Promise<any>, supplied: Runt
       const ensured = await exec('ensure', bridgeCommand, { method: 'ensure', params: {} });
       if (ensured?.protocol !== 'pi-background-tasks-remote' || ensured.version !== 2 || ensured.daemonProtocolVersion !== 2 || typeof ensured.serviceRoot !== 'string' || !ensured.serviceRoot.startsWith('/')) throw new Error('Invalid remote supervisor identity');
       if (params.ownerSession !== undefined && ensured.sessionOwnership !== 1) throw new Error('Remote daemon does not support session ownership');
+      if (method === 'schedule' && ensured.schedules !== 1) throw new Error('Remote daemon does not support schedules; upgrade the remote background-task daemon before scheduling. Request not sent; no restart or replay performed.');
       if (serviceRoot && serviceRoot !== ensured.serviceRoot) throw new Error('Remote service root changed');
       serviceRoot = ensured.serviceRoot;
       return exec(method, bridgeCommand, { method, params });
@@ -161,6 +162,26 @@ export function persistentBackground(connect: () => Promise<any>, supplied: Runt
     });
   };
   return {
+    schedule: async (request: any) => {
+      if (typeof request.ownerSession !== 'string' || !request.ownerSession.length) throw new Error('Invalid ownerSession');
+      const validateSchedule = (r: any, id?: string) => {
+        if (!r || typeof r.id !== 'string' || !/^[\w-]{1,100}$/.test(r.id) || (id !== undefined && r.id !== id) || typeof r.cwd !== 'string' || !r.cwd.startsWith('/')) throw new Error('Invalid remote schedule record');
+        if (r.ownerSession !== request.ownerSession) throw new Error('Remote schedule ownership mismatch');
+        const cwd = request.action === 'create' ? request.launch?.cwd : request.cwd;
+        if (cwd !== undefined && r.cwd !== cwd) throw new Error('Remote schedule cwd mismatch');
+        return r;
+      };
+      // Runs contain no owner selector; verify the owning definition before admission.
+      if (request.action === 'run_now') validateSchedule(await operation('schedule', {action: 'get', scheduleId: request.scheduleId, ownerSession: request.ownerSession}), request.scheduleId);
+      const result = await operation('schedule', request);
+      if (request.action === 'list') {
+        if (!result || !Array.isArray(result.records) || !Array.isArray(result.diagnostics)) throw new Error('Invalid schedule page');
+        result.records.forEach((r: any) => validateSchedule(r));
+      } else if (request.action === 'run_now') {
+        if (!result || (result.skipped !== 'overlap' && (result.scheduleId !== request.scheduleId || !Number.isSafeInteger(result.runIndex) || result.runIndex < 1 || result.id !== `${request.scheduleId}-${result.runIndex}`))) throw new Error('Invalid remote schedule run');
+      } else validateSchedule(result, request.action === 'create' ? undefined : request.scheduleId);
+      return result;
+    },
     start: async (request: any) => record(await operation('start', request), request.slurm ? undefined : request.id, request.slurm ? undefined : request.cwd, request.ownerSession),
     get: async (id: string, ownerSession?: string) => {
       const result = await operation('get', { id, ownerSession });

@@ -18,10 +18,11 @@ assert.throws(()=>validateRuntime({...bundle,files:{...files,'scheduler.mjs':'ta
 assert.throws(()=>validateRuntime({...bundle,sha256:'bad'}));
 assert.equal(persistentRouteId({username:'a',host:'h',port:22,password:'one'}),persistentRouteId({username:'a',host:'h',port:22,password:'two'}));
 assert.notEqual(persistentRouteId({username:'a',host:'h',port:22}),persistentRouteId({username:'b',host:'h',port:22}));
-let capability = 1;
+let capability = 1, schedules = 1;
+const scheduleRecord={id:'schedule',ownerSession:'A',cwd:'/work',runs:[],events:[]};
 let closed=0, connections=0; const requests=[];
 const record={id:'same',cwd:'/work',name:'x',command:'true',status:'running',startedAt:1,outputFile:'/home/u/.pi/background-tasks-remote/tasks/same/output.log'};
-const connect=async()=>{connections++;return Object.assign(new EventEmitter(), {destroy(){closed++;this.emit('close')},exec(command,callback){const s=new EventEmitter();s.stderr=new EventEmitter();s.close=()=>{};s.end=input=>{const req=JSON.parse(input);requests.push(req);const result=req.files?'/test/.pi/background-tasks-runtime/'+bundle.sha256:req.method==='ensure'?{protocol:'pi-background-tasks-remote',version:2,daemonProtocolVersion:2,sessionOwnership:capability,serviceRoot:'/home/u/.pi/background-tasks-remote'}:req.method==='logs'||req.method==='mirrorLogs'?{data:'aGk=',size:2,nextOffset:2,eof:true}:req.method==='list'?{records:[record],diagnostics:[],nextOffset:null}:req.method==='get'&&req.params.id==='legacy'?null:record;queueMicrotask(()=>{s.emit('data',Buffer.from(JSON.stringify({ok:true,result})));s.emit('close',0)});};callback(null,s)}})};
+const connect=async()=>{connections++;return Object.assign(new EventEmitter(), {destroy(){closed++;this.emit('close')},exec(command,callback){const s=new EventEmitter();s.stderr=new EventEmitter();s.close=()=>{};s.end=input=>{const req=JSON.parse(input);requests.push(req);const result=req.files?'/test/.pi/background-tasks-runtime/'+bundle.sha256:req.method==='ensure'?{protocol:'pi-background-tasks-remote',version:2,daemonProtocolVersion:2,sessionOwnership:capability,schedules,serviceRoot:'/home/u/.pi/background-tasks-remote'}:req.method==='schedule'?(req.params.action==='list'?{records:[scheduleRecord],diagnostics:['retained']}:req.params.action==='run_now'?{id:'schedule-1',scheduleId:'schedule',runIndex:1}:scheduleRecord):req.method==='logs'||req.method==='mirrorLogs'?{data:'aGk=',size:2,nextOffset:2,eof:true}:req.method==='list'?{records:[record],diagnostics:[],nextOffset:null}:req.method==='get'&&req.params.id==='legacy'?null:record;queueMicrotask(()=>{s.emit('data',Buffer.from(JSON.stringify({ok:true,result})));s.emit('close',0)});};callback(null,s)}})};
 const adapter=persistentBackground(connect,bundle);
 await assert.rejects(adapter.mirrorLogs('same',0,524289),/Invalid log range/);
 assert.equal((await adapter.mirrorLogs('same',0,524288,undefined,'source-id')).size,2);
@@ -48,6 +49,18 @@ await assert.rejects(adapter.cancel('same','A'),/does not support session owners
 assert.equal(requests.slice(before).some(r=>r.method==='cancel'),false);
 await adapter.get('same');
 assert.equal(await adapter.get('legacy'),null);
+capability=1;
+for (const action of ['create','list','get','pause','resume','delete','run_now']) {
+ const request={action,ownerSession:'A',cwd:'/work',scheduleId:'schedule',...(action==='create'?{launch:{cwd:'/work'}}:{})};
+ const result=await adapter.schedule(request);
+ assert.deepEqual(requests.findLast(r=>r.method==='schedule').params,request);
+ if(action==='list') assert.deepEqual(result.diagnostics,['retained']);
+}
+for (const action of ['list','get','run_now']) await assert.rejects(adapter.schedule({action,ownerSession:'B',scheduleId:'schedule'}),/ownership mismatch/);
+schedules=undefined;
+const scheduleBefore=requests.length;
+await assert.rejects(adapter.schedule({action:'run_now',ownerSession:'A',scheduleId:'schedule'}),/upgrade.*daemon/);
+assert.equal(requests.slice(scheduleBefore).some(r=>r.method==='schedule'),false);
 console.log('PASS persistent adapter validation, identity, session ownership, capability gate, logs, list and cancel');
 
 async function diagnosticCase(emit, pattern) {
