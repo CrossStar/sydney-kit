@@ -87,28 +87,40 @@ try {
 
   // ---- picker ----
   const theme = { fg: (_c, t) => t, bold: t => t };
-  const keys = { matches: (data, action) => ({ 'tui.select.up': '\x1b[A', 'tui.select.down': '\x1b[B', 'tui.select.confirm': '\r', 'tui.select.cancel': '\x1b', 'tui.select.pageUp': '\x1b[5~', 'tui.select.pageDown': '\x1b[6~' })[action] === data };
+  const keymap = { 'tui.select.up': '\x1b[A', 'tui.select.down': '\x1b[B', 'tui.select.confirm': '\r', 'tui.select.cancel': '\x1b', 'tui.select.pageUp': '\x1b[5~', 'tui.select.pageDown': '\x1b[6~' };
+  const keys = { matches: (data, action) => keymap[action] === data };
   const items = [{ key: 'gpt-a', label: 'gpt-a' }, { key: 'claude-b', label: 'claude-b', section: 'S' }, { key: 'claude-c', label: 'claude-c', section: 'S' }];
   let result = 'unset';
-  const single = new Picker({ title: 'T', items }, theme, keys, () => {}, r => result = r);
+  const handlers = { onSubmit: r => result = r, onCancel: () => result = undefined };
+  const single = new Picker({ items, ...handlers }, keys);
   for (const ch of 'cla') single.handleInput(ch);
   assert.equal(single.filtered.length, 2);
   single.handleInput('\x1b[B'); single.handleInput('\r');
   assert.deepEqual(result, { key: 'claude-c', keys: ['claude-c'] });
-  const lines = single.render(40);
-  assert.ok(lines.some(l => l.includes('── S')) && lines.every(l => l.length <= 40));
+  const body = single.render(theme, 40, 8);
+  assert.ok(body.some(l => l.trim() === 'S') && body.length <= 8, JSON.stringify(body));
   single.handleInput('\x1b'); assert.equal(single.query, '', 'Esc clears the query first');
   single.handleInput('\x1b'); assert.equal(result, undefined, 'second Esc cancels');
-  const multi = new Picker({ title: 'T', items, multi: true }, theme, keys, () => {}, r => result = r);
+  const multi = new Picker({ items, multi: true, ...handlers }, keys);
   multi.handleInput(' '); multi.handleInput('\x1b[B'); multi.handleInput(' ');
   multi.handleInput('\r'); assert.deepEqual(result.keys, ['gpt-a', 'claude-b']);
   multi.handleInput('\x01'); multi.handleInput('\r'); assert.deepEqual(result.keys, ['gpt-a', 'claude-b', 'claude-c'], 'Ctrl+A selects all');
+  const many = new Picker({ items: Array.from({ length: 50 }, (_, i) => ({ key: `m${i}`, label: `m${i}`, section: i < 25 ? 'A' : 'B' })), ...handlers }, keys);
+  for (let i = 0; i < 30; i++) many.handleInput('\x1b[B');
+  const scrolled = many.render(theme, 40, 10);
+  assert.ok(scrolled.length <= 10 && scrolled.some(l => l.includes('› m30')), 'cursor stays visible while scrolling');
   let tabbed;
-  const tab = new Picker({ title: 'T', items, onTab: i => { tabbed = i.key; return items.map(x => ({ ...x, label: x.key === i.key ? '★ ' + x.label : x.label })); } }, theme, keys, () => {}, () => {});
+  const tab = new Picker({ items, ...handlers, onTab: i => { tabbed = i.key; return items.map(x => ({ ...x, label: x.key === i.key ? '★ ' + x.label : x.label })); } }, keys);
   tab.handleInput('\t'); await new Promise(r => setTimeout(r, 5));
-  assert.equal(tabbed, 'gpt-a'); assert.ok(tab.render(60).some(l => l.includes('★ gpt-a')));
+  assert.equal(tabbed, 'gpt-a'); assert.ok(tab.render(theme, 60, 8).some(l => l.includes('★ gpt-a')));
 
-  // ---- command flow: /provider add with mocked UI and network ----
+  // ---- frame ----
+  const { frame } = await jiti.import(projectRoot + '/src/models/frame.ts');
+  const { visibleWidth } = await hostImport('pi-tui/dist/index.js');
+  const framed = frame(theme, 50, { title: '中转管理', summary: 's', body: ['一二三四五六七八九十'.repeat(5)], height: 4, status: { text: 'ok', level: 'success' }, hints: 'h' });
+  assert.equal(framed.length, 4 + 8); assert.ok(framed.every(l => visibleWidth(l) === 50), 'every frame row has the window width');
+
+  // ---- window flow: /provider add → fetch → pick → write → test → switch ----
   await fs.writeFile(file, JSON.stringify({ providers: {} }));
   await fs.writeFile(path.join(temp, 'settings.json'), JSON.stringify({ enabledModels: ['old/m'] }));
   const commands = {}, shortcuts = {}, events = {};
@@ -118,57 +130,82 @@ try {
   assert.deepEqual((await commands.provider.getArgumentCompletions('sy')).map(i => i.value), ['sync']);
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ id: 'claude-x' }, { id: 'other' }] }));
-  const inputs = ['relay1', 'https://relay.example/v1', 'sk-test'];
   const notes = [];
   let registryModels = [...catalog];
+  let win, frames = 0;
+  const until = async (cond, what) => { for (let i = 0; i < 200 && !cond(); i++) await new Promise(r => setTimeout(r, 5)); assert.ok(cond(), 'timeout waiting for ' + what); };
+  const type = text => { for (const ch of text) win.handleInput(ch); };
   const ctx = {
     mode: 'tui', cwd: temp, model: undefined,
     ui: {
-      input: async () => inputs.shift(),
-      select: async (title, options) => title === '接口协议' ? options[0] : options.find(o => o === 'claude-x'),
-      confirm: async () => true,
       notify: (msg, level) => notes.push([level, msg]),
-      custom: async factory => {
-        let out; const picker = factory({ requestRender() {} }, theme, keys, r => out = r);
-        picker.handleInput('\x1b[B'); picker.handleInput(' '); picker.handleInput('\r'); return out; // ≤3 preselected; uncheck 'other'
-      },
+      custom: (factory, options) => { assert.equal(options.overlay, true); return new Promise(res => { win = factory({ requestRender() { frames++; } }, theme, keys, res); }); },
     },
     modelRegistry: {
       getAll: () => registryModels, getAvailable: () => registryModels, getError: () => undefined,
-      refresh: async () => { const d = JSON.parse(await fs.readFile(file, 'utf8')); registryModels = [...catalog, ...Object.entries(d.providers).flatMap(([prov, e]) => e.models.map(mm => ({ ...mm, provider: prov, api: e.api })))]; },
+      getApiKeyForProvider: async () => undefined,
+      refresh: async () => { const d = JSON.parse(await fs.readFile(file, 'utf8')); registryModels = [...catalog, ...Object.entries(d.providers).flatMap(([prov, e]) => (e.models ?? []).map(mm => ({ ...mm, provider: prov, api: e.api })))]; },
       find: (prov, id) => registryModels.find(x => x.provider === prov && x.id === id),
       complete: async () => ({ stopReason: 'stop', content: [] }),
     },
   };
-  await commands.provider.handler('add', ctx);
-  globalThis.fetch = realFetch;
+  const addDone = commands.provider.handler('add', ctx);
+  await until(() => win?.screen.kind === 'form', 'add form');
+  const screenText = () => win.render(80).join('\n');
+  assert.ok(screenText().includes('添加中转') && screenText().includes('┌'));
+  type('bad/name'); win.handleInput('\r'); win.handleInput('\r'); type('https://relay.example/v1'); win.handleInput('\r'); type('sk-test'); win.handleInput('\r');
+  await until(() => win.screen.error, 'validation error');
+  assert.match(win.screen.error, /名称/); assert.equal(win.screen.focus, 0);
+  for (let i = 0; i < 8; i++) win.handleInput('\x7f');
+  type('relay1'); win.handleInput('\x1b[A'); // wrap to API Key, then submit from the last field
+  assert.equal(win.screen.focus, 3);
+  assert.ok(!screenText().includes('sk-test') || win.screen.focus === 3);
+  win.handleInput('\r');
+  await until(() => win.screen.kind === 'pick', 'model picker');
+  assert.ok(screenText().includes('claude-x') && screenText().includes('参照 anthropic'));
+  win.handleInput('\x1b[B'); win.handleInput(' '); win.handleInput('\r'); // ≤3 preselected; uncheck 'other'
+  await until(() => win.screen.kind === 'pick' && win.screen.title.includes('切换'), 'switch picker');
   const written = JSON.parse(await fs.readFile(file, 'utf8')).providers.relay1;
   assert.equal(written.api, 'anthropic-messages'); assert.equal(written.baseUrl, 'https://relay.example/v1'); assert.equal(written.apiKey, 'sk-test');
   assert.deepEqual(written.models.map(x => x.id), ['claude-x']); assert.equal(written.models[0].contextWindow, 1e6, 'metadata copied from catalog');
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(temp, 'settings.json'), 'utf8')).enabledModels, ['old/m', 'relay1/claude-x']);
+  assert.match(win.status.text, /已添加 relay1/);
+  win.handleInput('\r');
+  await addDone;
+  globalThis.fetch = realFetch;
   assert.equal(setModelArg?.provider, 'relay1');
-  assert.ok(!notes.some(([l]) => l === 'error'), JSON.stringify(notes));
+  assert.ok(notes.some(([, m]) => m.includes('已切换到 relay1/claude-x')), JSON.stringify(notes));
 
-  // remove cleans enabledModels too
-  ctx.ui.custom = async () => ({ key: 'relay1', keys: ['relay1'] });
-  await commands.provider.handler('remove relay1', ctx);
+  // list: test shows per-model results, d removes and cleans enabledModels
+  const listDone = commands.provider.handler('', ctx);
+  await until(() => win?.rows.length === 1, 'list');
+  assert.ok(screenText().includes('relay1') && screenText().includes('+ 添加中转'));
+  win.handleInput('t');
+  await until(() => win.status?.text.includes('1/1 可用'), 'test result');
+  assert.match(screenText(), /✓ \d+ms/);
+  win.handleInput('d'); assert.equal(win.screen.kind, 'confirm');
+  win.handleInput('y');
+  await until(() => win.rows.length === 0, 'removed');
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).providers.relay1, undefined);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(temp, 'settings.json'), 'utf8')).enabledModels, ['old/m']);
+  win.handleInput('\x1b'); await listDone;
 
-  // edit API key defers to auth.json when /login stored the key
+  // edit: a key stored in auth.json is read-only in the form
   await store.updateModelsFile(file, d => { store.providersOf(d).authp = { baseUrl: 'https://a', api: 'openai-completions', models: [{ id: 'm' }] }; });
   await fs.writeFile(path.join(temp, 'auth.json'), JSON.stringify({ authp: { type: 'api_key', key: 'stored' } }));
-  ctx.ui.select = async (_t, options) => options[1];
-  ctx.ui.input = async () => { throw new Error('must not prompt for a shadowed key'); };
-  notes.length = 0;
-  await commands.provider.handler('edit authp', ctx);
-  assert.ok(notes.some(([l, msg]) => l === 'warning' && msg.includes('/login')), JSON.stringify(notes));
+  const editDone = commands.provider.handler('edit authp', ctx);
+  await until(() => win?.screen.kind === 'form', 'edit form');
+  assert.ok(screenText().includes('auth.json'));
+  win.handleInput('\x1b[B'); win.handleInput('\x1b[B'); win.handleInput('\r');
+  await until(() => win.screen.kind === 'list', 'edit submitted');
+  assert.match(win.status.text, /没有修改/);
+  win.handleInput('\x1b'); await editDone;
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).providers.authp.apiKey, undefined);
 
   // model_select records recent
   await events.model_select({ model: { provider: 'a', id: 'x' } });
   assert.deepEqual((await prefsMod.loadPrefs(path.join(temp, 'sydney-kit', 'model-prefs.json'))).recent, ['a/x']);
-  console.log('PASS models: store, discovery, metadata, prefs, picker, /provider add/remove');
+  console.log('PASS models: store, discovery, metadata, prefs, picker, frame, provider window add/test/remove/edit');
 } finally {
   await fs.rm(temp, { recursive: true, force: true });
 }

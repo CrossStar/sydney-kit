@@ -23,6 +23,12 @@
 - [x] 真实中转 /models 拉取验证：shuaiapi(30)、openai 中转(31)、vm2api(36) 均成功（key 取自 auth.json）
 - [ ] 在 Pi 中实际 /reload 后手动走一遍 add / Alt+M（需推送或本地 -e 加载，未做）
 
+### 第二版：btw 风格弹窗（用户反馈原界面丑）
+- 对话框串联改为单个 overlay 窗口（frame.ts：┌│├└ 边框、标题/摘要/状态/提示行；overlayOptions 宽 78%、top-center）。
+- service.ts 抽出无 UI 操作；window.ts 的 ProviderWindow 以屏幕状态机实现 list/form/pick/confirm/busy；QuickWindow 用于 Alt+M。
+- picker.ts 只渲染 body，由窗口加框；表单用 pi-tui Input（focused 透传以支持输入法）。
+- 列表/表单/确认按内容自适应高度（最少 10 行），勾选列表用固定高度。
+
 ### 发现
 - 用户现有中转的 key 都在 auth.json（/login 写入），不在 models.json；auth.json 优先级更高。
   因此 edit 改 key 时若 auth.json 有凭据，提示改用 /login，不写 models.json；sync 用 modelRegistry.getApiKeyForProvider 取 key。

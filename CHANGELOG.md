@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `/provider` 与 `Alt+M` 改为 btw 风格的弹出窗口：列表、详情、表单、模型勾选、确认和进度都在同一窗口内完成；测试结果实时显示在详情区。
 - 新增第四个入口 `entries/models.ts`：`/provider add` 引导添加中转并自动拉取模型列表、复制内置元数据、测通；`/provider list|sync|test|edit|remove` 管理 models.json（写前自动备份）；`Alt+M` 快速切换模型，支持同模型换中转、收藏和最近使用。
 
 ## 0.2.0
