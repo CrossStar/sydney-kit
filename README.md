@@ -151,10 +151,10 @@ Git 和手动目录安装均通过 `package.json` 默认加载四个入口（不
 - **添加**（`a` 或 `/provider add`）：在窗口内的表单填写名称、协议（`←→` 切换）、Base URL、API Key，`Tab`/`↑↓` 切换字段，在最后一项按 `Enter` 提交。插件请求中转的 `/models` 接口（Base URL 带不带 `/v1` 都会尝试），在窗口内勾选模型；拉取失败时改为手动填写模型 id。Pi 内置目录有同名模型时复制它的上下文长度、推理能力、价格等元数据，协议相同时一并复制兼容性设置。写入后自动测通，失败可以撤销；如果设置了 `enabledModels`，新模型自动加入 Ctrl+P 循环；最后可以直接选择一个新模型切换过去。
 - **同步**（`s` 或 `/provider sync <名称>`）：重新拉取模型列表，按「已配置 / 新增 / 远端已无」分组勾选，勾选结果即写入后的列表；已有模型条目中手动修改过的字段原样保留。
 - **测试**（`t` 或 `/provider test <名称>`）：并发测试该中转的所有模型，结果实时显示在详情区。
-- **编辑 / 删除**（`e` / `d`）：修改协议、Base URL、API Key；删除时一并清理 `enabledModels` 中的对应条目。
+- **编辑 / 删除**（`e` / `d`）：修改协议、Base URL、API Key（写入 auth.json）；删除时一并清理 auth.json 中的 key 和 `enabledModels` 中的对应条目。
 - **`Alt+M`**（或 `/provider switch`）：同样风格的切换窗口。列表依次为：**换线路**（其他中转上的同 id 模型）、★ 收藏、最近使用、全部可用。输入文字筛选，`Tab` 收藏或取消收藏，`Enter` 切换。收藏和最近使用记录在 `~/.pi/agent/sydney-kit/model-prefs.json`。
 
-API Key 明文写入 models.json，写入时文件权限设为 600。Pi 的 `auth.json`（`/login` 写入的凭据）优先级高于 models.json，因此 key 存在 auth.json 的中转在编辑表单中 key 为只读，需要用 `/login` 修改。新加入 `enabledModels` 的模型在新会话中加入 Ctrl+P 循环；`Alt+M` 和 `/model` 立即可用。Pi 自带的 `/model`（`Ctrl+L`）和 `/scoped-models` 不受影响。
+API Key 与 `/login` 一样写入 `~/.pi/agent/auth.json`（明文、权限 600），models.json 只保存地址、协议和模型。编辑表单里 API Key 留空表示不修改；填写新 key 会写入 auth.json，并移除 models.json 里残留的 `apiKey`。删除中转时一并删除它在 auth.json 中的 key。写 auth.json 时使用与 Pi 相同的文件锁，Pi 无需 `/reload` 即可读到新 key，写前同样备份到 `sydney-kit/backups/`。新加入 `enabledModels` 的模型在新会话中加入 Ctrl+P 循环；`Alt+M` 和 `/model` 立即可用。Pi 自带的 `/model`（`Ctrl+L`）和 `/scoped-models` 不受影响。
 
 ## 历史子会话离线迁移
 

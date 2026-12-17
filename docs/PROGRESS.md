@@ -6,7 +6,7 @@
 
 ### 已定决策
 - 配置直接写 `~/.pi/agent/models.json`（Pi 原生格式），写前备份到 `~/.pi/agent/sydney-kit/backups/`，只改目标 provider。
-- API key 明文写入 models.json（与用户现有配置一致）。
+- ~~API key 明文写入 models.json~~ → 第三版改为写入 auth.json（用户要求 edit 可直接填 key 并存 auth.json）。
 - 第一版范围：
   1. `/provider add` 引导：名称 → 协议 → baseUrl → key → 自动拉取 `/models` → 多选 → 测通 → 写入 → 可选加入 enabledModels 并切换。
   2. `/provider list|sync|test|edit|remove`。
@@ -28,6 +28,10 @@
 - service.ts 抽出无 UI 操作；window.ts 的 ProviderWindow 以屏幕状态机实现 list/form/pick/confirm/busy；QuickWindow 用于 Alt+M。
 - picker.ts 只渲染 body，由窗口加框；表单用 pi-tui Input（focused 透传以支持输入法）。
 - 列表/表单/确认按内容自适应高度（最少 10 行），勾选列表用固定高度。
+
+### 第三版：key 写入 auth.json
+- src/models/auth.ts：模仿 proper-lockfile 的 `<realpath>.lock` 目录锁（30s 过期），JSON 两空格、0600；已验证与 Pi AuthStorage.modify 互斥且 Pi 能立即读到。
+- add/edit 都写 auth.json；edit 写 key 时删除 models.json 的 apiKey；remove 删除 api_key 类型凭据（oauth 不动）。
 
 ### 发现
 - 用户现有中转的 key 都在 auth.json（/login 写入），不在 models.json；auth.json 优先级更高。

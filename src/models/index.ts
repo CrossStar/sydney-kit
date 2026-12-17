@@ -17,7 +17,7 @@ export default function models(pi: ExtensionAPI) {
   const kitDir = join(agentDir, 'sydney-kit');
   const prefsPath = join(kitDir, 'model-prefs.json');
   const service = createService(pi, {
-    agentDir, modelsPath,
+    agentDir, modelsPath, authPath: join(agentDir, 'auth.json'),
     write: { backupDir: join(kitDir, 'backups'), keepBackups: cfg.keepBackups },
     fetchTimeoutMs: cfg.fetchTimeoutMs, probeTimeoutMs: cfg.probeTimeoutMs,
   });

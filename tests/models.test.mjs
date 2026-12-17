@@ -166,7 +166,8 @@ try {
   win.handleInput('\x1b[B'); win.handleInput(' '); win.handleInput('\r'); // ≤3 preselected; uncheck 'other'
   await until(() => win.screen.kind === 'pick' && win.screen.title.includes('切换'), 'switch picker');
   const written = JSON.parse(await fs.readFile(file, 'utf8')).providers.relay1;
-  assert.equal(written.api, 'anthropic-messages'); assert.equal(written.baseUrl, 'https://relay.example/v1'); assert.equal(written.apiKey, 'sk-test');
+  assert.equal(written.api, 'anthropic-messages'); assert.equal(written.baseUrl, 'https://relay.example/v1'); assert.equal(written.apiKey, undefined, 'key is not in models.json');
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(temp, 'auth.json'), 'utf8')).relay1, { type: 'api_key', key: 'sk-test' });
   assert.deepEqual(written.models.map(x => x.id), ['claude-x']); assert.equal(written.models[0].contextWindow, 1e6, 'metadata copied from catalog');
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(temp, 'settings.json'), 'utf8')).enabledModels, ['old/m', 'relay1/claude-x']);
   assert.match(win.status.text, /已添加 relay1/);
@@ -188,24 +189,47 @@ try {
   await until(() => win.rows.length === 0, 'removed');
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).providers.relay1, undefined);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(temp, 'settings.json'), 'utf8')).enabledModels, ['old/m']);
+  assert.equal(JSON.parse(await fs.readFile(path.join(temp, 'auth.json'), 'utf8')).relay1, undefined, 'remove deletes the stored key');
   win.handleInput('\x1b'); await listDone;
 
-  // edit: a key stored in auth.json is read-only in the form
-  await store.updateModelsFile(file, d => { store.providersOf(d).authp = { baseUrl: 'https://a', api: 'openai-completions', models: [{ id: 'm' }] }; });
-  await fs.writeFile(path.join(temp, 'auth.json'), JSON.stringify({ authp: { type: 'api_key', key: 'stored' } }));
+  // edit: a typed key goes to auth.json and replaces a models.json apiKey
+  await store.updateModelsFile(file, d => { store.providersOf(d).authp = { baseUrl: 'https://a', api: 'openai-completions', apiKey: 'old-plain', models: [{ id: 'm' }] }; });
+  await fs.writeFile(path.join(temp, 'auth.json'), JSON.stringify({ authp: { type: 'api_key', key: 'stored' }, other: { type: 'oauth', access: 'x' } }));
   const editDone = commands.provider.handler('edit authp', ctx);
   await until(() => win?.screen.kind === 'form', 'edit form');
   assert.ok(screenText().includes('auth.json'));
-  win.handleInput('\x1b[B'); win.handleInput('\x1b[B'); win.handleInput('\r');
-  await until(() => win.screen.kind === 'list', 'edit submitted');
-  assert.match(win.status.text, /没有修改/);
-  win.handleInput('\x1b'); await editDone;
+  win.handleInput('\x1b[B'); win.handleInput('\x1b[B'); type('sk-new'); win.handleInput('\r');
+  await until(() => win.screen.kind === 'list' && win.status, 'edit submitted');
+  assert.match(win.status.text, /apiKey/);
+  const auth = JSON.parse(await fs.readFile(path.join(temp, 'auth.json'), 'utf8'));
+  assert.deepEqual(auth, { authp: { type: 'api_key', key: 'sk-new' }, other: { type: 'oauth', access: 'x' } });
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).providers.authp.apiKey, undefined);
+  win.handleInput('e'); await until(() => win.screen.kind === 'form', 'edit again');
+  win.handleInput('\x1b[B'); win.handleInput('\x1b[B'); win.handleInput('\r');
+  await until(() => win.screen.kind === 'list' && /没有修改/.test(win.status?.text ?? ''), 'empty key leaves it unchanged');
+  win.handleInput('\x1b'); await editDone;
+
+  // auth.json writer: Pi-compatible lock, stale lock recovery, oauth protection
+  const { setStoredKey } = await jiti.import(projectRoot + '/src/models/auth.ts');
+  const authFile = path.join(temp, 'auth2', 'auth.json');
+  assert.equal(await setStoredKey(authFile, 'p', 'k1'), true);
+  assert.equal(await setStoredKey(authFile, 'p', 'k1'), false, 'unchanged key is not rewritten');
+  if (process.platform !== 'win32') assert.equal((await fs.stat(authFile)).mode & 0o777, 0o600);
+  await fs.mkdir(authFile + '.lock');
+  let released = false;
+  const waiting = setStoredKey(authFile, 'q', 'k2').then(() => assert.ok(released, 'waits for the lock'));
+  await new Promise(r => setTimeout(r, 60)); released = true; await fs.rmdir(authFile + '.lock'); await waiting;
+  await fs.mkdir(authFile + '.lock'); const old = new Date(Date.now() - 60_000); await fs.utimes(authFile + '.lock', old, old);
+  await setStoredKey(authFile, 'r', 'k3');
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(authFile, 'utf8'))), ['p', 'q', 'r'], 'stale lock is broken');
+  await fs.writeFile(authFile, JSON.stringify({ o: { type: 'oauth' } }));
+  await assert.rejects(setStoredKey(authFile, 'o', 'k'), /oauth/);
+  assert.equal(await setStoredKey(authFile, 'missing', undefined), false);
 
   // model_select records recent
   await events.model_select({ model: { provider: 'a', id: 'x' } });
   assert.deepEqual((await prefsMod.loadPrefs(path.join(temp, 'sydney-kit', 'model-prefs.json'))).recent, ['a/x']);
-  console.log('PASS models: store, discovery, metadata, prefs, picker, frame, provider window add/test/remove/edit');
+  console.log('PASS models: store, discovery, metadata, prefs, picker, frame, provider window add/test/remove/edit, auth.json writer');
 } finally {
   await fs.rm(temp, { recursive: true, force: true });
 }

@@ -1,4 +1,5 @@
 import { readStoredCredential, SettingsManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { setStoredKey } from './auth';
 import { fetchModelIds } from './discovery';
 import { findTemplate, modelEntry } from './metadata';
 import { diffIds, modelIds, providersOf, readModelsFile, selectModels, updateModelsFile, type ProviderEntry, type WriteOptions } from './store';
@@ -6,7 +7,7 @@ import { diffIds, modelIds, providersOf, readModelsFile, selectModels, updateMod
 export type Probe = { ok: boolean; ms: number; error?: string };
 export type ProviderRow = { name: string; api: string; baseUrl?: string; models: string[]; keySource: string };
 export type Conn = { api: string; baseUrl: string; apiKey: string };
-export type ServiceOptions = { agentDir: string; modelsPath: string; write: WriteOptions; fetchTimeoutMs: number; probeTimeoutMs: number };
+export type ServiceOptions = { agentDir: string; modelsPath: string; authPath: string; write: WriteOptions; fetchTimeoutMs: number; probeTimeoutMs: number };
 
 const short = (text: string, n = 200) => text.replace(/\s+/g, ' ').slice(0, n);
 
@@ -60,10 +61,23 @@ export function createService(pi: ExtensionAPI, o: ServiceOptions) {
       return [k, t.reasoning ? '推理' : '', (t.input as string[] | undefined)?.includes('image') ? '图像' : '', `参照 ${t.provider}`].filter(Boolean).join(' · ');
     },
 
+    /** Endpoint and models go to models.json; the key goes to auth.json like /login. */
     async create(ctx: ExtensionContext, name: string, conn: Conn, ids: string[]) {
       const cat = catalog(ctx);
+      await setStoredKey(o.authPath, name, conn.apiKey, o.write);
       await updateModelsFile(o.modelsPath, data => {
-        providersOf(data)[name] = selectModels({ baseUrl: conn.baseUrl, api: conn.api, apiKey: conn.apiKey }, ids, id => modelEntry(id, conn.api, cat, name));
+        providersOf(data)[name] = selectModels({ baseUrl: conn.baseUrl, api: conn.api }, ids, id => modelEntry(id, conn.api, cat, name));
+      }, o.write);
+      return refresh(ctx);
+    },
+
+    /** Stores the key in auth.json and drops any models.json apiKey so there is one source. */
+    async setKey(ctx: ExtensionContext, name: string, key: string) {
+      await setStoredKey(o.authPath, name, key, o.write);
+      await updateModelsFile(o.modelsPath, data => {
+        const target = providersOf(data)[name];
+        if (!target || !('apiKey' in target)) return false;
+        delete target.apiKey;
       }, o.write);
       return refresh(ctx);
     },
@@ -97,6 +111,7 @@ export function createService(pi: ExtensionAPI, o: ServiceOptions) {
 
     async remove(ctx: ExtensionContext, name: string) {
       await updateModelsFile(o.modelsPath, data => { const p = providersOf(data); if (!p[name]) return false; delete p[name]; }, o.write);
+      if (readStoredCredential(name)?.type === 'api_key') await setStoredKey(o.authPath, name, undefined, o.write);
       await service.disable(ctx, name);
       return refresh(ctx);
     },

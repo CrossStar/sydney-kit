@@ -7,7 +7,7 @@ import type { Conn, Probe, ProviderRow, Service } from './service';
 import { validProviderName } from './store';
 
 export type Action = 'add' | 'sync' | 'test' | 'edit' | 'remove';
-type Field = { id: string; label: string; input?: Input; options?: { value: string; label: string }[]; choice?: number; secret?: boolean; readonly?: string; hint?: string };
+type Field = { id: string; label: string; input?: Input; placeholder?: string; options?: { value: string; label: string }[]; choice?: number; secret?: boolean; readonly?: string; hint?: string };
 type Form = { kind: 'form'; title: string; fields: Field[]; focus: number; error?: string; submit: (values: Record<string, string>) => void | Promise<void> };
 type Screen =
   | { kind: 'list' }
@@ -104,14 +104,14 @@ export class ProviderWindow {
   // ---------- add ----------
   private add() {
     const f = (id: string, label: string, placeholder: string, extra: Partial<Field> = {}): Field =>
-      ({ id, label, input: new Input({ placeholder, placeholderStyle: s => this.d.theme.fg('dim', s) }), ...extra });
+      ({ id, label, placeholder, input: new Input({ placeholder, placeholderStyle: s => this.d.theme.fg('dim', s) }), ...extra });
     this.go({
       kind: 'form', title: '添加中转', focus: 0,
       fields: [
         f('name', '名称', 'shuaiapi', { hint: '字母、数字、. _ -，作为 provider id' }),
         { id: 'api', label: '协议', options: protocols.map(p => ({ value: p.api, label: p.label })), choice: 0, hint: '←→ 切换；Claude 系中转一般用 Anthropic，GPT 系用 Responses' },
         f('baseUrl', 'Base URL', 'https://api.example.com', { hint: '带不带 /v1 都可以，会自动尝试' }),
-        f('apiKey', 'API Key', 'sk-…', { secret: true, hint: '明文保存在 models.json（权限 600）' }),
+        f('apiKey', 'API Key', 'sk-…', { secret: true, hint: '保存在 auth.json（与 /login 相同，权限 600）' }),
       ],
       submit: v => this.submitAdd(v),
     });
@@ -244,16 +244,13 @@ export class ProviderWindow {
     const theme = this.d.theme;
     const baseUrl = new Input({ placeholder: row.baseUrl ?? '', placeholderStyle: s => theme.fg('dim', s) });
     if (row.baseUrl) baseUrl.setValue(row.baseUrl);
-    const stored = this.d.service.hasStoredKey(row.name);
     const choice = Math.max(0, protocols.findIndex(p => p.api === row.api));
     this.go({
       kind: 'form', title: `编辑 ${row.name}`, focus: 0,
       fields: [
         { id: 'api', label: '协议', options: protocols.map(p => ({ value: p.api, label: p.label })), choice, hint: '←→ 切换' },
         { id: 'baseUrl', label: 'Base URL', input: baseUrl },
-        stored
-          ? { id: 'apiKey', label: 'API Key', readonly: '保存在 auth.json，请用 /login 修改', hint: 'auth.json 的凭据优先于 models.json' }
-          : { id: 'apiKey', label: 'API Key', input: new Input({ placeholder: '留空表示不修改', placeholderStyle: s => theme.fg('dim', s) }), secret: true },
+        { id: 'apiKey', label: 'API Key', placeholder: `留空不修改（当前在 ${row.keySource}）`, input: new Input({ placeholder: `留空不修改（当前在 ${row.keySource}）`, placeholderStyle: s => theme.fg('dim', s) }), secret: true, hint: '新 key 写入 auth.json（与 /login 相同），并移除 models.json 里的 apiKey' },
       ],
       submit: v => this.run(async () => {
         const patch: Record<string, string> = {};
@@ -263,12 +260,15 @@ export class ProviderWindow {
           if (!/^https?:\/\/\S+$/.test(url)) { const s = this.screen as Form; s.error = 'Base URL 需以 http:// 或 https:// 开头'; s.focus = 1; this.syncFocus(); return this.render_(); }
           patch.baseUrl = url;
         }
-        if (!stored && v.apiKey?.trim()) patch.apiKey = v.apiKey.trim();
-        if (!Object.keys(patch).length) { this.say('没有修改'); return this.go({ kind: 'list' }); }
-        await this.d.service.patch(this.d.ctx, row.name, patch);
+        const key = v.apiKey?.trim();
+        if (!Object.keys(patch).length && !key) { this.say('没有修改'); return this.go({ kind: 'list' }); }
+        this.go({ kind: 'busy', message: `保存 ${row.name}…` });
+        if (Object.keys(patch).length) await this.d.service.patch(this.d.ctx, row.name, patch);
+        if (key) await this.d.service.setKey(this.d.ctx, row.name, key);
+        const changed = [...Object.keys(patch), ...(key ? ['apiKey'] : [])];
         for (const id of row.models) this.d.probes.delete(probeKey(row.name, id));
         await this.reload(row.name);
-        this.say(`已更新 ${row.name}：${Object.keys(patch).join('、')} · 按 t 测试`, 'success');
+        this.say(`已更新 ${row.name}：${changed.join('、')} · 按 t 测试`, 'success');
         this.go({ kind: 'list' });
       }),
     });
@@ -278,7 +278,7 @@ export class ProviderWindow {
     const inUse = this.d.ctx.model?.provider === row.name ? '\n当前会话正在使用它，删除后请切换模型。' : '';
     this.go({
       kind: 'confirm', title: `删除 ${row.name}？`,
-      message: `从 models.json 移除（自动备份到 sydney-kit/backups），并清理 enabledModels 中的条目。${inUse}`,
+      message: `从 models.json 移除，并删除 auth.json 中它的 API Key、清理 enabledModels 条目（均自动备份到 sydney-kit/backups）。${inUse}`,
       yes: () => this.run(async () => {
         await this.d.service.remove(this.d.ctx, row.name);
         for (const id of row.models) this.d.probes.delete(probeKey(row.name, id));
@@ -415,7 +415,7 @@ export class ProviderWindow {
       } else if (focus) value = f.input!.render(valueW)[0];
       else {
         const v = f.input!.getValue();
-        value = !v ? t.fg('dim', '—') : f.secret ? '•'.repeat(Math.min(v.length, 24)) + t.fg('dim', ` (${v.length})`) : v;
+        value = !v ? t.fg('dim', f.placeholder ?? '—') : f.secret ? '•'.repeat(Math.min(v.length, 24)) + t.fg('dim', ` (${v.length})`) : v;
       }
       out.push(label + fit(value, valueW), '');
     });
