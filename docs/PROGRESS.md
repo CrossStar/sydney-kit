@@ -1,0 +1,35 @@
+# PROGRESS
+
+## 当前目标：模型与中转管理（entries/models.ts）
+
+需求：让用户快速添加中转（provider）、选择模型。
+
+### 已定决策
+- 配置直接写 `~/.pi/agent/models.json`（Pi 原生格式），写前备份到 `~/.pi/agent/sydney-kit/backups/`，只改目标 provider。
+- API key 明文写入 models.json（与用户现有配置一致）。
+- 第一版范围：
+  1. `/provider add` 引导：名称 → 协议 → baseUrl → key → 自动拉取 `/models` → 多选 → 测通 → 写入 → 可选加入 enabledModels 并切换。
+  2. `/provider list|sync|test|edit|remove`。
+  3. `Alt+M` 快速选择器：换线路（同模型 id 的其他中转）、收藏、最近、全部；Tab 收藏。
+- 不做：报错自动换线路。
+- 新模型元数据：若 Pi 内置目录有同 id 模型则复制（reasoning/input/cost/contextWindow/maxTokens/thinkingLevelMap；协议一致时再复制 compat/promptCache）。
+- enabledModels 通过 SettingsManager.setEnabledModels 写全局设置（Pi 自身在下次会话生效 Ctrl+P 范围）。
+
+### 状态（已完成第一版）
+- [x] src/models/{store,discovery,metadata,prefs,picker,index}.ts
+- [x] entries/models.ts、config（features.models、models.*）、package.json、index.ts、entries/core 测试
+- [x] tests/models.test.mjs（含 /provider add/remove/edit 流程的 mock 测试）
+- [x] README、CHANGELOG
+- [x] 真实中转 /models 拉取验证：shuaiapi(30)、openai 中转(31)、vm2api(36) 均成功（key 取自 auth.json）
+- [ ] 在 Pi 中实际 /reload 后手动走一遍 add / Alt+M（需推送或本地 -e 加载，未做）
+
+### 发现
+- 用户现有中转的 key 都在 auth.json（/login 写入），不在 models.json；auth.json 优先级更高。
+  因此 edit 改 key 时若 auth.json 有凭据，提示改用 /login，不写 models.json；sync 用 modelRegistry.getApiKeyForProvider 取 key。
+- pi-tui 的 decodePrintableKey 只解码 kitty 序列，普通字符需自行判断。
+
+### 测试环境说明
+- npm test 中 ssh-agent / ssh-bg / ssh-persistent-real 依赖同级 pi-subagents、pi-background-tasks 仓库，本机缺失，失败与本改动无关。
+
+### 失败过的方案
+- 无

@@ -17,6 +17,7 @@
 | 用户消息分隔 | 用细线区分消息，不添加时间戳，保留原始正文。 |
 | 状态栏 | 查看模型、思考等级、上下文使用量、当前路径和 Git 分支等信息。 |
 | 图片粘贴 | 按 `Alt+V` 添加真实图片附件（Windows、macOS、Linux，以及通过 SSH 的远端会话），支持连续粘贴多张和整段删除图片占位。 |
+| 中转与模型切换 | `/provider add` 引导添加中转并自动拉取模型列表；`/provider` 管理、同步、测通；`Alt+M` 快速切换模型，同一模型一键换中转。 |
 | 网页与后台任务摘要 | 为已有的搜索、抓取和后台任务工具提供易读摘要；后台工具名称保留 `bg` 标识。 |
 
 远端 Agent/SubagentWorkflow 需要 **CrossStar/pi-subagents v0.24.0**，通过 `subagents:execution-backend:v1` 原生接口运行；远端持久化后台任务需要 **CrossStar/pi-background-tasks v2.8.0** 和远端 Node.js 22+。两者均需单独安装，不由本插件自动安装。旧的源码补丁集成不再支持。安装与执行范围见 [原生子代理集成说明](integrations/subagents/README.md) 和 [后台持久化说明](integrations/background/PERSISTENT.md)。
@@ -104,13 +105,14 @@ npm ci --legacy-peer-deps
 /reload
 ```
 
-Git 和手动目录安装均通过 `package.json` 默认加载三个入口（不再加载旧 `index.ts`）：
+Git 和手动目录安装均通过 `package.json` 默认加载四个入口（不再加载旧 `index.ts`）：
 
 | 入口 | 所属功能 |
 | --- | --- |
 | `entries/interface.ts` | 默认主题、状态栏、用户消息、EditorPipeline、图片粘贴与会话管理 |
 | `entries/tool-view.ts` | 工具渲染与本地 write 差异快照 |
 | `entries/ssh-workspace.ts` | SSH 连接、远端工具路由与远端写入快照 |
+| `entries/models.ts` | `/provider` 中转管理与 `Alt+M` 模型快速切换 |
 
 通过 `pi config` 可以分别筛选入口；也可以在 settings.json 的 package 配置中设置 `extensions` 白名单，例如：
 
@@ -138,6 +140,19 @@ Git 和手动目录安装均通过 `package.json` 默认加载三个入口（不
 - `/sessions rename`：选择会话后，由当前模型生成标题，编辑预览并确认才写入；取消不写入，期间会话变化则拒绝应用。历史会话通过追加 `session_info` 保存名称。
 
 标题生成使用当前模型的 `modelRegistry.complete`，缺少该能力或模型时跳过。`session.autoName` 默认 `true`；`session.transcriptChars` 默认 `12000`，限制发送的用户／助手文字；`session.timeoutMs` 默认 `15000`。关闭自动命名仍可使用上述命令，关闭 `features.sessions` 则停用整个功能。
+
+## 中转与模型切换
+
+`entries/models.ts` 默认启用 `features.models`，只修改 Pi 原生的 `~/.pi/agent/models.json`。每次写入前自动备份到 `~/.pi/agent/sydney-kit/backups/`（保留最近 `models.keepBackups` 份），只改动目标中转，其他字段原样保留。
+
+- **`/provider add`**：依次输入名称、接口协议（Anthropic Messages / OpenAI Chat Completions / OpenAI Responses / Google）、Base URL 和 API Key。插件请求中转的 `/models` 接口获取模型列表（Base URL 带不带 `/v1` 都会尝试），勾选后写入。拉取失败时可以手动输入模型 id。Pi 内置目录中有同名模型时，复制它的上下文长度、推理能力、价格等元数据；协议相同时一并复制兼容性设置。写入后自动测通，失败可以撤销。如果 settings.json 设置了 `enabledModels`，可以选择把新模型加入 Ctrl+P 循环列表。最后可以直接切换到新模型。
+- **`/provider`** 或 **`/provider list`**：列出 models.json 里的中转（协议、模型数、地址、最近一次测试结果），选中后可以测试、同步、编辑或删除。
+- **`/provider sync <名称>`**：重新拉取模型列表，分组列出「已配置 / 新增 / 远端已无」三类模型，勾选结果即为写入后的列表。已有模型条目中你手动修改过的字段会原样保留。
+- **`/provider test [名称]`**：发送一条很短的请求，显示每个模型是否可用和延迟；选「全部中转」时每个中转测第一个模型。
+- **`/provider edit|remove <名称>`**：修改 Base URL、API Key 或协议；删除中转时一并清理 `enabledModels` 中的对应条目。
+- **`Alt+M`**（或 `/provider switch`）：快速切换模型。列表依次为：**换线路**（其他中转上的同 id 模型）、★ 收藏、最近使用、全部可用。输入文字筛选，`Tab` 收藏或取消收藏，`Enter` 切换。收藏和最近使用记录在 `~/.pi/agent/sydney-kit/model-prefs.json`。
+
+API Key 明文写入 models.json，写入时文件权限设为 600。Pi 的 `auth.json`（`/login` 写入的凭据）优先级高于 models.json，因此对 key 存在 auth.json 的中转，`/provider edit` 不会修改 key，而是提示改用 `/login`。新加入 `enabledModels` 的模型在新会话中加入 Ctrl+P 循环；`Alt+M` 和 `/model` 立即可用。Pi 自带的 `/model`（`Ctrl+L`）和 `/scoped-models` 不受影响。
 
 ## 历史子会话离线迁移
 
@@ -172,6 +187,7 @@ export const features = {
   appearance: true,      // 输入框与运行状态
   diff: true,            // 文件差异预览
   pasteImage: true,      // 剪贴板图片粘贴
+  models: true,          // /provider 中转管理与 Alt+M 模型切换
 };
 ```
 
@@ -185,6 +201,8 @@ export const features = {
 | `pasteImage.shortcut` | `alt+v` | 图片粘贴快捷键。 |
 | `pasteImage.maxEdge` | `2000` | 图片最长边像素数。 |
 | `pasteImage.bridgeSocket` | `/tmp/sydney-kit-{user}.sock` | SSH 剪贴板桥接在服务器上使用的 socket 路径，需要与 `RemoteForward` 一致。 |
+| `models.shortcut` | `alt+m` | 快速切换模型的快捷键。 |
+| `models.probeTimeoutMs` | `45000` | 连通测试的超时时间（毫秒）。 |
 | `highlighting.theme` | `github-dark-dimmed` | diff 使用的 Shiki 高亮主题。 |
 
 输入框、分隔线和正文颜色还会受到当前 Pi 主题影响。本插件附带 `themes/tokyo-night.json`，保留现有测试样本中的配色。使用 `pi install` 安装后，启动或执行 `/reload` 时会默认应用 `tokyo-night`。可在 `/settings` → **Theme** 中选择其他主题；Pi 保存该选择后，插件在后续启动和重载时不再覆盖。此默认值只在终端交互模式应用。

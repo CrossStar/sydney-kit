@@ -21,7 +21,8 @@
     "extensions": [
       "./entries/interface.ts",
       "./entries/tool-view.ts",
-      "./entries/ssh-workspace.ts"
+      "./entries/ssh-workspace.ts",
+      "./entries/models.ts"
     ],
     "themes": [
       "./themes/tokyo-night.json"

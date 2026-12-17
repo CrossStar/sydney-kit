@@ -7,7 +7,7 @@ const { createEventBus } = await hostImport('pi-coding-agent/dist/core/event-bus
 const jiti = createJiti(import.meta.url);
 const { claim, isInstalled, deferLocalSnapshot } = await jiti.import(path.join(projectRoot, 'entries/shared/registration.ts'));
 const manifest = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json')));
-assert.deepEqual(manifest.pi.extensions, ['interface', 'tool-view', 'ssh-workspace'].map(n => `./entries/${n}.ts`));
+assert.deepEqual(manifest.pi.extensions, ['interface', 'tool-view', 'ssh-workspace', 'models'].map(n => `./entries/${n}.ts`));
 for (const order of [['tool-view'], ['tool-view', 'ssh-workspace'], ['ssh-workspace', 'tool-view']]) {
   const bus = createEventBus();
   // Deliberately distinct API and event facade objects sharing the real host bus.
