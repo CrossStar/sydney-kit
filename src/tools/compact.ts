@@ -11,8 +11,9 @@ import { toolStatus } from './status';
 import { renderShellCommand } from './shell-command';
 import { renderWrite } from './write-presenter';
 import { summary, textOutput } from './utils';
+import type { CompactStyle } from './compact-style';
 
-export default function registerCompact(pi: ExtensionAPI) {
+export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) {
   const names = new ResultNames();
   for (const event of ['session_start', 'session_switch', 'session_tree', 'session_shutdown'] as const) pi.on(event, () => names.clear());
   pi.registerToolRenderer((name, next) => {
@@ -28,9 +29,11 @@ export default function registerCompact(pi: ExtensionAPI) {
       const cache: ToolRenderCache = state.renderCache ??= new ToolRenderCache();
       state.context = context;
       state.diffReady ??= () => { state.diffRevision = (state.diffRevision ?? 0) + 1; cache.clearLayout(); state.context?.invalidate?.(); };
-      return {
-        invalidate() { cache.clearLayout(); },
-        render(width: number) {
+      const failed = () => {
+        const c = state.context, r = state.result, code = r?.details?.exitCode;
+        return !!(c?.isError || r?.isError || state.presentationError || (typeof code === 'number' && code !== 0));
+      };
+      const own = (width: number): string[] => {
           if (width <= 0) return [];
           const ctx: ToolRenderContext = state.context;
           if (state.shellSelected) {
@@ -54,6 +57,7 @@ export default function registerCompact(pi: ExtensionAPI) {
             const presentation = cache.get('presentation', [state.argsSignature, state.resultSignature, ctx.cwd], () => present(name, args, result, output, ctx.cwd));
             const [short, defaultDescription] = presentation ? [presentation.short, presentation.description] : summary(name, args, ctx.cwd);
             const details = result?.details;
+            state.presentationError = !!presentation?.error;
             const failed = !!(ctx.isError || presentation?.error || (typeof details?.exitCode === 'number' && details.exitCode !== 0));
 
             const hostDiff: string = typeof details?.diff === 'string' ? details.diff : typeof details?.patch === 'string' ? details.patch : '';
@@ -77,6 +81,13 @@ export default function registerCompact(pi: ExtensionAPI) {
             (ctx.expanded ? expandedBody : collapsedBody)(lineWriter(lines, theme, width), body);
             return lines;
           }).slice(); // Host containers may modify their returned array; protect the cache.
+      };
+      style?.register(context.toolCallId, { render: own, failed, name, get args() { return state.args; } });
+      return {
+        invalidate() { cache.clearLayout(); },
+        render(width: number) {
+          if (!style) return own(width);
+          return style.compose(context.toolCallId, width, !!state.context?.expanded, theme, () => own(width));
         },
       };
     },

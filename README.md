@@ -17,6 +17,7 @@
 | 用户消息分隔 | 用细线区分消息，不添加时间戳，保留原始正文。 |
 | 状态栏 | 查看模型、思考等级、上下文使用量、当前路径和 Git 分支等信息。 |
 | 图片粘贴 | 按 `Alt+V` 添加真实图片附件（Windows、macOS、Linux，以及通过 SSH 的远端会话），支持连续粘贴多张和整段删除图片占位。 |
+| 紧凑输出样式（可选） | `/compact-style on` 后，连续的工具调用合并成紧贴的一组，每个工具一行，过长的组折叠中间部分；思考块压成一行 `○ Thought (…)`。默认关闭。 |
 | 中转与模型切换 | `/provider` 弹出中转管理窗口：添加时自动拉取模型列表，并可同步、测通、编辑；`Alt+M` 弹出切换窗口，同一模型一键换中转。 |
 | 网页与后台任务摘要 | 为已有的搜索、抓取和后台任务工具提供易读摘要；后台工具名称保留 `bg` 标识。 |
 
@@ -141,7 +142,17 @@ Git 和手动目录安装均通过 `package.json` 默认加载四个入口（不
 
 标题生成使用当前模型的 `modelRegistry.complete`，缺少该能力或模型时跳过。`session.autoName` 默认 `true`；`session.transcriptChars` 默认 `12000`，限制发送的用户／助手文字；`session.timeoutMs` 默认 `15000`。关闭自动命名仍可使用上述命令，关闭 `features.sessions` 则停用整个功能。
 
-## 中转与模型切换
+## 紧凑输出样式
+
+默认关闭。执行 `/compact-style on` 打开、`/compact-style off` 关闭，不带参数则切换；选择保存在 `~/.pi/agent/sydney-kit/compact-style.json`，重启后保持。打开后：
+
+- 一条回复里连续的工具调用合并成一组，组内每个工具只占一行（失败的工具多显示一行错误），工具之间没有空行。
+- 一组超过 `compactStyle.maxGroup`（默认 6）个工具时，保留开头 `groupHead` 个和结尾 `groupTail` 个，中间折叠成一行，例如 `… 另有 4 个操作（1 次读取、1 次编辑、2 条命令）…`；失败的工具始终显示。
+- 思考块压成一行 `○ Thought (思考内容开头…)`，宽度不够时截断。
+- 按 `Ctrl+O` 展开工具输出时，恢复逐个工具的完整显示。
+
+实现只使用 Pi 的公开扩展接口：组内只有最新的工具负责绘制整组，其他工具返回空内容，Pi 因此不再为它们留空行。受此限制，思考块和工具组之间、两组工具之间仍各有一个空行；Pi 不提供每段思考的耗时，所以不显示「for 1m 5s」。可见的回复正文、用户消息和 sydney-kit 以外的工具渲染器（例如 `/remote` 的管理操作）会把工具分成不同的组。
+
 
 `entries/models.ts` 默认启用 `features.models`，只修改 Pi 原生的 `~/.pi/agent/models.json`。每次写入前自动备份到 `~/.pi/agent/sydney-kit/backups/`（保留最近 `models.keepBackups` 份），只改动目标中转，其他字段原样保留。
 
@@ -190,6 +201,7 @@ export const features = {
   diff: true,            // 文件差异预览
   pasteImage: true,      // 剪贴板图片粘贴
   models: true,          // /provider 中转管理与 Alt+M 模型切换
+  compactStyle: true,    // 提供 /compact-style 紧凑输出样式（需同时开启 compact）
 };
 ```
 
@@ -203,6 +215,8 @@ export const features = {
 | `pasteImage.shortcut` | `alt+v` | 图片粘贴快捷键。 |
 | `pasteImage.maxEdge` | `2000` | 图片最长边像素数。 |
 | `pasteImage.bridgeSocket` | `/tmp/sydney-kit-{user}.sock` | SSH 剪贴板桥接在服务器上使用的 socket 路径，需要与 `RemoteForward` 一致。 |
+| `compactStyle.enabled` | `false` | 未用 `/compact-style` 保存选择时的默认状态。 |
+| `compactStyle.maxGroup` | `6` | 一组工具超过这个数量时折叠中间部分。 |
 | `models.shortcut` | `alt+m` | 快速切换模型的快捷键。 |
 | `models.probeTimeoutMs` | `45000` | 连通测试的超时时间（毫秒）。 |
 | `highlighting.theme` | `github-dark-dimmed` | diff 使用的 Shiki 高亮主题。 |

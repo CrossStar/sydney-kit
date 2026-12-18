@@ -43,3 +43,11 @@
 
 ### 失败过的方案
 - 无
+
+## 紧凑输出样式（/compact-style）
+
+- 用户要求类似 agy 的紧凑输出，可开关；选择「只用公开接口」+「命令即时切换并记住」。
+- 实现：src/tools/compact-style.ts。按会话消息序列计算工具组（可见正文/思考、用户消息、非 kit 渲染的工具会分组）；组内最新已存在的组件绘制整组，其余返回 []（Pi self-render 返回空时不输出前导空行）；长组折叠中间；思考用 markdown transformer 压成一行（不能用反斜杠转义括号，`\(` 会被当成行内公式）。
+- 限制：组与组、思考与工具之间仍有空行；拿不到思考耗时。
+- 测试：tests/compact-style.test.mjs（真实 compact 渲染器 + 真实 AssistantMessageComponent）。
+- 待做：在真实 Pi 中打开 /compact-style on 看效果（未验证）。
