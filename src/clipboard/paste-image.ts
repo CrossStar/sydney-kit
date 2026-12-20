@@ -106,7 +106,13 @@ export default function registerPasteImage(pi:ExtensionAPI, services?:Services){
       // files; over SSH it would read the server's clipboard, so the terminal's answer is final.
       return isSsh()?[]:ops.read(signal);
     }
-    return ops.read(signal);
+    try{return await ops.read(signal);}
+    catch(error){
+      // Say why the terminal path was skipped, so an SSH bridge warning is not the only clue.
+      if(error instanceof ClipboardUnavailable&&isSsh()&&osc.enabled&&terminal&&terminal.supported===false)
+        throw new ClipboardUnavailable(`当前终端未响应 OSC 5522 检测（kitty 0.44.1+ 或较新的 Ghostty 才支持，tmux 通常不转发），已改用剪贴板桥接：${error.message}`);
+      throw error;
+    }
   };
   async function attach(ctx:any,read:(signal:AbortSignal)=>Promise<string[]>){
     if(!supported(ctx)){ctx.ui.notify('当前模型不支持图片输入','warning');return;}

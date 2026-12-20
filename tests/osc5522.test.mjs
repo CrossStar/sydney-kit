@@ -206,6 +206,19 @@ try {
     events.session_start({}, ctx); await tick(50);
     await shortcuts[0].handler(ctx);
     assert.equal(platformReads, 1);
+    // Over SSH, an unavailable bridge says why the terminal path was skipped.
+    const notices = []; ctx.ui.notify = n => notices.push(n);
+    const { ClipboardUnavailable } = await jiti.import(projectRoot + '/src/clipboard/clipboard-reader.ts');
+    const saved = process.env.SSH_CONNECTION; process.env.SSH_CONNECTION = '1 2 3 4';
+    try {
+      const failing = {}; const keys = [];
+      paste.default({ on: (n, f) => failing[n] = f, registerShortcut: (k, o) => keys.push(o) },
+        { read: async () => { throw new ClipboardUnavailable('未找到剪贴板桥接'); }, prepare: paste.prepareImage, cleanup: async () => {}, write: t.write });
+      failing.session_start({}, ctx); await tick(50);
+      await keys[0].handler(ctx);
+      assert.match(notices.at(-1), /未响应 OSC 5522.*未找到剪贴板桥接/);
+      failing.session_shutdown();
+    } finally { if (saved === undefined) delete process.env.SSH_CONNECTION; else process.env.SSH_CONNECTION = saved; }
     assert.ok(!t.written.includes('\x1b[?5522h'));
     events.session_shutdown();
   }
