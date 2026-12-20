@@ -39,7 +39,7 @@
 | macOS | pi-tui 公开的 getNativeClipboard：Finder 复制的图片文件优先，其次是截图等图片数据（PNG/TIFF） | Pi 自带原生模块 |
 | Linux Wayland | wl-paste：优先 image/png、jpeg、webp、gif、bmp、tiff，否则读取 text/uri-list 或 x-special/gnome-copied-files 中的图片文件 | wl-clipboard |
 | Linux X11 | xclip，规则同上；缺少 xclip 时退回 Pi 自带的 X11 原生模块 | xclip（推荐） |
-| WSL | 先读取 WSLg；没有图片时通过 interop 调用 powershell.exe 运行同一脚本，并用 wslpath 转换路径 | Windows interop |
+| WSL | 先读取 WSLg；没有图片时通过 interop 调用 powershell.exe 运行同一脚本，并用 wslpath 转换路径。从本机 Windows 通过 ssh 登录 WSL 时（SSH 客户端地址是 WSL 的默认网关或 127.0.0.1），同样直接读取 Windows 剪贴板，不需要桥接；SSH 会话没有 Windows 的 PATH，会按 `/mnt/c/Windows/System32/...` 的绝对路径调用 powershell.exe。从其他电脑登录时仍需桥接 | Windows interop |
 
 顺序与 Pi 内置的图片粘贴一致：Wayland 工具不可用时退回 X11，空的 Wayland 剪贴板不会误读旧的 X11 内容。找不到任何可用后端时给出单行提示，说明需要安装的工具；SSH 会话见下文。WSL 分支已用模拟进程测试，尚未在 WSL 实机上验证。
 

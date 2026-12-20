@@ -58,3 +58,7 @@
 - 通过 ctx.ui.onTerminalInput 接收终端回复；pi-tui 在回复分段慢到时会拆成 ESC ] + 单字符，客户端按前缀累积重组。
 - 模式 5522 跟随 pi-tui 的 2004l/2004h 写入开关（包装 process.stdout.write），覆盖 Ctrl+Z、外部编辑器、退出。
 - 测试 tests/osc5522.test.mjs（模拟终端 + 真实 StdinBuffer）。未在真实 kitty/Ghostty 验证。
+
+### 问题：WSL 内 ssh 会话按 Alt+V 提示缺少桥接
+- 用户环境：Windows 终端（不支持 OSC 5522，DECRQM 无响应）→ ssh → 本机 WSL 2（SSH 客户端 = WSL 默认网关 172.24.224.1，无 DISPLAY，PATH 无 /mnt/c）。
+- 修复：clipboard-reader 识别「从本机 Windows ssh 进 WSL」，直接用 /mnt/c/.../powershell.exe 读 Windows 剪贴板；其他来源的 SSH 仍需桥接。真实会话实测走通（剪贴板为空时返回 []，387ms）。
