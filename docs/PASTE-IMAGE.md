@@ -11,9 +11,27 @@
 - Pi 用 model.input.includes('image') 声明图片能力。模块在按键、图片处理完成及提交前检查 ctx.model，能力未声明时也阻止图片提交。环境中的模型标识为 openai/gpt-6-astra；其运行时能力须在真实会话加载后检查，不能从名称推断。
 - 检查过本机两处 Windows Terminal settings.json，未发现显式 alt+v 绑定。没有修改任何终端配置；模块只注册一个快捷键，不注册 Ctrl+V、Ctrl+Shift+V，也不拦截普通文本粘贴。
 
+## 终端剪贴板协议（OSC 5522，默认优先）
+
+终端支持 kitty 剪贴板协议（OSC 5522）时，插件**通过终端本身**读取剪贴板，读到的是你本地电脑的剪贴板，SSH 下同样有效，不需要剪贴板桥接、RemoteForward 或修改 sshd。实现在 `src/clipboard/osc5522.ts`，规范见 [kitty 剪贴板协议](https://sw.kovidgoyal.net/kitty/clipboard/) 和 [粘贴事件模式](https://rockorager.dev/misc/bracketed-paste-mime/)。
+
+- **检测**：TUI 启动时发送 DECRQM 查询（`CSI ? 5522 $ p`），1.5 秒内终端回复支持才启用；不回复或回复不支持的终端完全不受影响，按下文平台表读取。
+- **Alt+V**：先向终端列出剪贴板类型（不触发授权提示），有图片类型时再读取图片。读取时附带插件生成的口令和名称 `Pi (sydney-kit)`，终端可以只询问一次并记住授权。读取被拒绝、超时或剪贴板里没有图片时，退回下文的平台读取方式。
+- **终端自己的粘贴键**（`Ctrl+Shift+V`、`Cmd+V` 或右键粘贴）：启用后开启粘贴事件模式（DECSET 5522）。粘贴时终端告诉插件剪贴板里有哪些类型，并附带一次性口令，插件凭它读取，不再弹授权提示：
+  - 有文字时按文字粘贴，和普通粘贴完全一样（富文本复制常附带一张图片，这里以文字为准）；
+  - 只有图片时作为图片附件插入 `[图片 N]`；
+  - 只有文件列表（`text/uri-list`）时按文字粘贴路径；
+  - 当前模型不支持图片时不读取图片，只提示。
+- **终端交还**：Pi 暂停（Ctrl+Z）、打开外部编辑器或退出时，粘贴事件模式随 Pi 的括号粘贴模式一起关闭，恢复时一起打开，避免 shell 或编辑器收到协议数据。
+- **大小**：单张图片上限与 `pasteImage.maxFileBytes` 相同（默认 50 MiB），超出时中止读取。
+
+配置在 `pasteImage.osc5522`：`enabled`（默认 `true`，设为 `false` 完全不使用协议）、`pasteEvents`（默认 `true`，设为 `false` 时只在 Alt+V 时使用协议，终端粘贴键保持原样）、`queryTimeoutMs`、`readTimeoutMs`。
+
+支持情况（2026 年调研）：kitty 0.44.1 起支持粘贴事件模式；Ghostty 较新版本加入了协议读取（具体起始版本未核实，读取时默认弹确认框并预览图片）；Windows Terminal、WezTerm、iTerm2、VS Code 终端目前不支持。插件尚未在真实的 kitty 或 Ghostty 中验证，只用模拟终端测试过。tmux 等终端复用器需要自行转发 OSC 5522，多数目前不支持，此时自动退回平台读取方式。
+
 ## 平台
 
-读取逻辑在 clipboard-reader.ts，统一返回图片文件路径；剪贴板中的原始图片字节先写入专属目录再进入同一处理链。
+终端不支持 OSC 5522 时使用以下方式。读取逻辑在 clipboard-reader.ts，统一返回图片文件路径；剪贴板中的原始图片字节先写入专属目录再进入同一处理链。
 
 | 平台 | 读取方式 | 依赖 |
 | --- | --- | --- |
@@ -30,6 +48,8 @@ macOS 终端默认把 Option+V 当作字符输入；需要在终端设置中把 
 <a id="ssh"></a>
 
 ## SSH
+
+终端支持 OSC 5522 时不需要本节的桥接，见上文。
 
 Pi 通过 SSH 运行在远端时，按 Alt+V 读取的是服务器的剪贴板，而图片在你本地电脑上。剪贴板桥接解决这个问题：本地运行一个小进程，在你按下 Alt+V 时读取本地剪贴板，通过 SSH 转发的 Unix socket 把图片交给远端 Pi。插入的是真正的图片附件，与本地粘贴完全一致。本地是 Windows、macOS 或 Linux 均可，读取方式与上文的平台表相同。
 
@@ -102,7 +122,7 @@ ssh -o ControlPath=none -o ExitOnForwardFailure=yes devbox
 ### 其他方式
 
 - `ssh -X`（或 `-Y`）转发 X11，并在远端安装 xclip：DISPLAY 指向本地 X 服务器时，xclip 读取的就是本地剪贴板。需要本地有 X 服务器（Linux 桌面、macOS 的 XQuartz、Windows 的 VcXsrv 等）。
-- 终端剪贴板协议（kitty 的 OSC 5522）可以经由终端直接读取本地剪贴板，无需桥接，但目前支持的终端很少；Tern 实测不支持。
+- 终端支持 OSC 5522 时插件已默认通过终端读取，见上文；Tern 实测不支持。
 
 ## 文件和生命周期
 
@@ -117,6 +137,8 @@ Windows 上 PowerShell 以 -STA、-NoProfile、-NonInteractive 运行。clipboar
 输入处理失败或模型不支持图片时阻止这一条消息提交，给出单行提示，并在编辑器为空时恢复输入文本。不会为了发送图片而替换模型或自动开始新的模型请求。
 
 ## 验证范围
+
+OSC 5522：tests/osc5522.test.mjs 用模拟终端驱动协议，回复经过 pi-tui 真实的 StdinBuffer 并拆成小块、慢速到达，覆盖检测、分块传输、终端不回显 id、EPERM、超大图片、超时、粘贴事件（文字与图片、一次性口令）、Alt+V 优先走终端并在不支持时退回平台读取，以及暂停、外部编辑器、退出时模式的开关。未在真实 kitty 或 Ghostty 中验证。
 
 自动测试 tests/paste-image.test.mjs 与 tests/clipboard-reader.test.mjs 可在 Windows、macOS 和 Linux 上运行。它们使用独立临时目录和纯 JS 生成的图片，注入剪贴板结果，不覆盖现有系统剪贴板。clipboard-bridge 测试用模拟的 sshd 转发（Unix socket 转到本地 TCP 端口）验证桥接协议、忙碌保护、错误与提示，并启动真实的桥接脚本读取 Xvfb 上的剪贴板；另外用临时 sshd 和真实的 ssh -R 做过一次端到端验证。clipboard-reader 测试用模拟进程覆盖 wl-paste、xclip、文件列表、空剪贴板、后端回退、缺少工具、SSH 和 WSL；装有 Xvfb 与 xclip 时，还会在临时 X 服务器上执行一次真实的剪贴板读取。实际解码验证了 PNG/JPEG/GIF/BMP/TIFF/WebP，并确认 4000×1000 图像等比缩小为 2000×500；同时验证占位重排后的附件顺序。覆盖实际图片解码/缩放、BMP 转换、保留期、单图/多图、文本/空结果、读写失败、模型不支持与提交前模型切换、input 返回真实 image/base64 数据，以及开关关闭后不注册快捷键。
 

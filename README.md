@@ -16,7 +16,7 @@
 | 输入框与运行状态 | 圆角边框、`❯` 提示符，以及跟随实际事件变化的工作状态。 |
 | 用户消息分隔 | 用细线区分消息，不添加时间戳，保留原始正文。 |
 | 状态栏 | 查看模型、思考等级、上下文使用量、当前路径和 Git 分支等信息。 |
-| 图片粘贴 | 按 `Alt+V` 添加真实图片附件（Windows、macOS、Linux，以及通过 SSH 的远端会话），支持连续粘贴多张和整段删除图片占位。 |
+| 图片粘贴 | 按 `Alt+V` 添加真实图片附件，支持连续粘贴多张和整段删除图片占位。终端支持 kitty 剪贴板协议（OSC 5522，如 kitty、较新的 Ghostty）时默认通过终端读取本地剪贴板，SSH 下也无需额外配置，终端自己的粘贴键也能粘贴图片；其他终端按平台读取（Windows、macOS、Linux），SSH 下可用剪贴板桥接。 |
 | 紧凑输出样式（可选） | `/compact-style on` 后，连续的工具调用合并成紧贴的一组，每个工具一行，过长的组折叠中间部分；思考块压成一行 `○ Thought (…)`。默认关闭。 |
 | 中转与模型切换 | `/provider` 弹出中转管理窗口：添加时自动拉取模型列表，并可同步、测通、编辑；`Alt+M` 弹出切换窗口，同一模型一键换中转。 |
 | 网页与后台任务摘要 | 为已有的搜索、抓取和后台任务工具提供易读摘要；后台工具名称保留 `bg` 标识。 |
@@ -214,6 +214,7 @@ export const features = {
 | `compact.webPreviewLines` | `4` | 网页工具的折叠预览行数。 |
 | `pasteImage.shortcut` | `alt+v` | 图片粘贴快捷键。 |
 | `pasteImage.maxEdge` | `2000` | 图片最长边像素数。 |
+| `pasteImage.osc5522.enabled` | `true` | 终端支持时通过 OSC 5522 读取剪贴板；`pasteEvents` 控制是否接管终端粘贴键。 |
 | `pasteImage.bridgeSocket` | `/tmp/sydney-kit-{user}.sock` | SSH 剪贴板桥接在服务器上使用的 socket 路径，需要与 `RemoteForward` 一致。 |
 | `compactStyle.enabled` | `false` | 未用 `/compact-style` 保存选择时的默认状态。 |
 | `compactStyle.maxGroup` | `6` | 一组工具超过这个数量时折叠中间部分。 |

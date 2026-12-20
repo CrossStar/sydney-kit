@@ -4,8 +4,9 @@ import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
 import { convertToPng, resizeImage, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { pasteImage as config } from '../../config';
-import { ClipboardUnavailable, createClipboardReader } from './clipboard-reader';
+import { ClipboardUnavailable, createClipboardReader, isSsh } from './clipboard-reader';
 import { imageTokens, placeholder, tokenKey, withSize } from './image-token';
+import { Osc5522Client, type ReadResult } from './osc5522';
 type Prepared={path:string;mimeType:string;width:number;height:number};
 export const clipboardDirectory=()=>config.directory.replace(/^~(?=[/\\])/,homedir());
 const filename=(extension:string)=>join(clipboardDirectory(),`clipboard-${new Date().toISOString().replace(/[:.]/g,'-')}-${randomUUID()}${extension}`);
@@ -41,7 +42,28 @@ export async function cleanupClipboardFiles(protectedFiles=new Set<string>()){
     try{if((await stat(path)).mtimeMs<cutoff)await unlink(path);}catch{}
   }
 }
-type Services={read:(signal?:AbortSignal)=>Promise<string[]>;prepare:typeof prepareImage;cleanup:typeof cleanupClipboardFiles};
+const extensionFor:Record<string,string>={'image/png':'.png','image/jpeg':'.jpg','image/webp':'.webp','image/gif':'.gif','image/bmp':'.bmp','image/tiff':'.tiff'};
+/**
+ * Paste-event mode must only be on while Pi owns the terminal. pi-tui turns bracketed paste (2004) off whenever
+ * it releases the terminal (Ctrl+Z, external editor, exit) and on again when it resumes, so mode 5522 follows
+ * those writes; otherwise a shell or editor running in between would receive OSC 5522 listings instead of pastes.
+ */
+const pasteModeOwner={active:false,installed:false};
+function followBracketedPaste(){
+  if(pasteModeOwner.installed)return;pasteModeOwner.installed=true;
+  const stdout=process.stdout as any,original=stdout.write.bind(stdout);
+  stdout.write=(chunk:any,...rest:any[])=>{
+    if(pasteModeOwner.active&&typeof chunk==='string'){
+      if(chunk.includes('\x1b[?2004l'))chunk='\x1b[?5522l'+chunk;
+      else if(chunk.includes('\x1b[?2004h'))chunk=chunk+'\x1b[?5522h';
+    }
+    return original(chunk,...rest);
+  };
+  process.once('exit',()=>{if(pasteModeOwner.active)try{original('\x1b[?5522l');}catch{}});
+}
+type Services={read:(signal?:AbortSignal)=>Promise<string[]>;prepare:typeof prepareImage;cleanup:typeof cleanupClipboardFiles;
+  /** Terminal output for OSC 5522; tests inject it. Defaults to process.stdout. */
+  write?:(data:string)=>void};
 export default function registerPasteImage(pi:ExtensionAPI, services?:Services){
   type Pending={source:string;ready:Promise<Prepared|undefined>;image?:Prepared};
   const pending=new Map<string,Pending>();const reader=createClipboardReader(clipboardDirectory(),saveClipboardBytes);
@@ -50,19 +72,48 @@ export default function registerPasteImage(pi:ExtensionAPI, services?:Services){
   const controllers=new Set<AbortController>();
   const supported=(ctx:any)=>ctx.model?.input?.includes('image')===true;
   const reset=()=>{generation++;for(const controller of controllers)controller.abort();controllers.clear();pending.clear();};
+  // ---- OSC 5522: read the clipboard through the terminal (local clipboard even over SSH) ----
+  const osc=config.osc5522;
+  let terminal:Osc5522Client|undefined,unsubscribe:(()=>void)|undefined,pasteMode=false,lastCtx:any;
+  const write=services?.write??((data:string)=>{process.stdout.write(data);});
+  const setPasteMode=(on:boolean)=>{if(on!==pasteMode){pasteMode=on;pasteModeOwner.active=on;write(on?'\x1b[?5522h':'\x1b[?5522l');}};
+  const stopTerminal=()=>{setPasteMode(false);unsubscribe?.();unsubscribe=undefined;terminal?.dispose();terminal=undefined;};
   pi.on('session_start',(_event,ctx)=>{
-    reset();if(ctx?.mode!=='tui')return;
+    reset();stopTerminal();if(ctx?.mode!=='tui')return;lastCtx=ctx;
     if(!services)reader.warm();
+    if(!osc.enabled||typeof ctx.ui.onTerminalInput!=='function')return;
+    const client=new Osc5522Client({write,maxBytes:config.maxFileBytes,timeoutMs:osc.readTimeoutMs,name:'Pi (sydney-kit)',
+      // The terminal's own paste key: text goes back into the editor as a bracketed paste, images become attachments.
+      onPaste:(_event,choice)=>{if(choice?.kind!=='image')return true;if(lastCtx&&supported(lastCtx))return true;lastCtx?.ui.notify('当前模型不支持图片输入','warning');return false;},
+      onImage:image=>{if(lastCtx&&supported(lastCtx))void attach(lastCtx,async()=>[await saveTerminalImage(image)]);},
+      onError:error=>lastCtx?.ui.notify(`终端剪贴板读取失败（${error.message}）`,'warning')});
+    terminal=client;
+    unsubscribe=ctx.ui.onTerminalInput((data:string)=>client.handle(data));
+    void client.query(osc.queryTimeoutMs).then(ok=>{if(ok&&terminal===client&&osc.pasteEvents)setPasteMode(true);});
   });
+  const saveTerminalImage=(image:ReadResult)=>saveClipboardBytes(image.bytes,extensionFor[image.mime.split(';')[0].toLowerCase()]??'.png');
   pi.on('session_switch',reset);
-  pi.on('session_shutdown',()=>{reset();reader.stop();});
-  pi.registerShortcut(config.shortcut,{description:'粘贴剪贴板图片',handler:async ctx=>{
-    if(ctx.mode!=='tui')return;
+  pi.on('session_shutdown',()=>{reset();reader.stop();stopTerminal();lastCtx=undefined;});
+  if(!services)followBracketedPaste();
+  /** Terminal first when it speaks OSC 5522; platform readers and the SSH bridge otherwise. */
+  const readClipboard=async(signal:AbortSignal):Promise<string[]>=>{
+    if(terminal?.supported){
+      let image:ReadResult|undefined;
+      try{image=await terminal.readImage();}
+      catch{return ops.read(signal);/* EPERM, timeout, multiplexer: fall back */}
+      if(image)return [await saveTerminalImage(image)];
+      // No image type on the user's clipboard. Locally the platform reader can still resolve copied image
+      // files; over SSH it would read the server's clipboard, so the terminal's answer is final.
+      return isSsh()?[]:ops.read(signal);
+    }
+    return ops.read(signal);
+  };
+  async function attach(ctx:any,read:(signal:AbortSignal)=>Promise<string[]>){
     if(!supported(ctx)){ctx.ui.notify('当前模型不支持图片输入','warning');return;}
     if(busy){ctx.ui.notify('正在读取剪贴板图片，请稍候','info');return;}
     busy=true;const current=generation,abort=new AbortController();controllers.add(abort);let preparing=false;
     try{
-      const paths=await ops.read(abort.signal);
+      const paths=await read(abort.signal);
       if(current!==generation)return;
       if(!paths.length){ctx.ui.notify('剪贴板中没有图片','info');return;}
       if(!supported(ctx)){ctx.ui.notify('当前模型不支持图片输入','warning');return;}
@@ -87,6 +138,11 @@ export default function registerPasteImage(pi:ExtensionAPI, services?:Services){
       }
     }catch(error){if(current===generation)ctx.ui.notify(error instanceof ClipboardUnavailable?error.message:'读取或保存剪贴板图片失败，请重试',error instanceof ClipboardUnavailable?'warning':'error');}
     finally{busy=false;if(!preparing)controllers.delete(abort);}
+  }
+  pi.registerShortcut(config.shortcut,{description:'粘贴剪贴板图片',handler:async ctx=>{
+    if(ctx.mode!=='tui')return;
+    lastCtx=ctx;
+    await attach(ctx,readClipboard);
   }});
   pi.on('input',async(event,ctx)=>{
     if(event.source!=='interactive')return;
@@ -111,5 +167,5 @@ export default function registerPasteImage(pi:ExtensionAPI, services?:Services){
       return {action:'transform' as const,text:text.trim(),images};
     }catch{if(current===generation){ctx.ui.notify('读取图片附件失败，消息未发送，请重新粘贴','error');restore();}return {action:'handled' as const};}
   });
-  return { isImageToken: (token:string)=>pending.has(tokenKey(token)) };
+  return { isImageToken: (token:string)=>pending.has(tokenKey(token)), get terminalClipboard(){return terminal?.supported===true;} };
 }

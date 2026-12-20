@@ -51,3 +51,10 @@
 - 限制：组与组、思考与工具之间仍有空行；拿不到思考耗时。
 - 测试：tests/compact-style.test.mjs（真实 compact 渲染器 + 真实 AssistantMessageComponent）。
 - 待做：在真实 Pi 中打开 /compact-style on 看效果（未验证）。
+
+## 图片粘贴：OSC 5522 默认优先
+
+- 用户要求默认走 OSC 5522。实现 src/clipboard/osc5522.ts（DECRQM 检测、type=read 列表/读取、id 回显可选、分块与大小上限、粘贴事件模式 + 一次性口令），接入 paste-image.ts：Alt+V 终端优先、失败退回平台读取；粘贴事件文字转为 bracketed paste，图片作为附件。
+- 通过 ctx.ui.onTerminalInput 接收终端回复；pi-tui 在回复分段慢到时会拆成 ESC ] + 单字符，客户端按前缀累积重组。
+- 模式 5522 跟随 pi-tui 的 2004l/2004h 写入开关（包装 process.stdout.write），覆盖 Ctrl+Z、外部编辑器、退出。
+- 测试 tests/osc5522.test.mjs（模拟终端 + 真实 StdinBuffer）。未在真实 kitty/Ghostty 验证。
