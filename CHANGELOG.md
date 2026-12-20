@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 从本机 Windows 通过 ssh 登录 WSL 时，Alt+V 直接读取 Windows 剪贴板，不再要求剪贴板桥接；检测不到 OSC 5522 时，桥接提示会说明原因。
+- 检测不到 OSC 5522 时，桥接提示会说明原因。撤回「从本机 Windows ssh 进 WSL 时读取 Windows 剪贴板」：经 netsh portproxy 转发的其他电脑也显示为 WSL 网关地址，会读到错误的剪贴板。WSL 中找不到 powershell.exe 时按 /mnt/c 下的绝对路径调用。
 - 图片粘贴默认优先使用 kitty 剪贴板协议（OSC 5522）：终端支持时通过终端读取本地剪贴板（SSH 下无需桥接），并接管终端粘贴键以粘贴图片；不支持的终端自动退回原有读取方式。
 - 新增可选的紧凑输出样式（`/compact-style on|off`，默认关闭）：连续工具调用合并成紧贴的一组，每个工具一行、长组折叠中间；思考块压成一行。只使用公开扩展接口。
 - API Key 改为写入 auth.json（与 /login 相同，使用 Pi 兼容的文件锁）：添加和编辑都可直接填写 key，编辑时会移除 models.json 中残留的 apiKey；删除中转时一并删除其 key。

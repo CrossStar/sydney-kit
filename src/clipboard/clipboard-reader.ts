@@ -18,28 +18,6 @@ const isImagePath = (path: string) => imageExtensions.has(extname(path).toLowerC
 export const isWsl = (env = process.env) => Boolean(env.WSL_DISTRO_NAME || env.WSL_INTEROP) || /microsoft/i.test(release());
 export const isSsh = (env = process.env) => Boolean(env.SSH_CONNECTION || env.SSH_TTY || env.SSH_CLIENT);
 
-/** IPv4 default gateway from /proc/net/route; in WSL 2 NAT mode this is the Windows host. */
-export function defaultGateway(routes?: string): string | undefined {
-  try {
-    for (const line of (routes ?? readFileSync('/proc/net/route', 'utf8')).split('\n').slice(1)) {
-      const [, destination, gateway] = line.trim().split(/\s+/);
-      if (destination !== '00000000' || !gateway || gateway === '00000000') continue;
-      const n = parseInt(gateway, 16);
-      return [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24].join('.');
-    }
-  } catch {}
-  return undefined;
-}
-
-/**
- * True when the SSH client is this machine's Windows host (ssh from Windows into its own WSL), so the
- * Windows clipboard is the user's clipboard. Sessions from other computers must not read it.
- */
-export function sshFromWindowsHost(env = process.env, gateway = defaultGateway()): boolean {
-  const client = (env.SSH_CONNECTION ?? env.SSH_CLIENT ?? '').split(' ')[0]?.replace(/^::ffff:/, '');
-  return !!client && (client === '127.0.0.1' || client === '::1' || client === gateway);
-}
-
 /** SSH sessions do not inherit the Windows PATH, so also try the drive mounts directly. */
 export function powershellCandidates(mounts?: string): string[] {
   const roots = new Set<string>();
@@ -142,7 +120,7 @@ async function viaWslPowerShell(directory: string, signal: AbortSignal | undefin
 }
 
 type Bridge = (socketPath: string, signal?: AbortSignal) => Promise<{ ext: string; bytes: Buffer }[] | undefined>;
-export async function readUnixClipboard(save: Save, directory: string, signal?: AbortSignal, env = process.env, platform = process.platform, runCommand: Run = run, bridge: Bridge = requestClipboardBridge, nativeRead: typeof viaNative = viaNative, wslHost = { gateway: defaultGateway(), powershell: powershellCandidates() }): Promise<string[]> {
+export async function readUnixClipboard(save: Save, directory: string, signal?: AbortSignal, env = process.env, platform = process.platform, runCommand: Run = run, bridge: Bridge = requestClipboardBridge, nativeRead: typeof viaNative = viaNative, powershell = powershellCandidates()): Promise<string[]> {
   // Over SSH the user's clipboard is on the client machine; a forwarded bridge socket reaches it.
   // Also tried without a display, which covers tmux sessions that outlived the SSH variables.
   if (isSsh(env) || (platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY)) {
@@ -162,14 +140,12 @@ export async function readUnixClipboard(save: Save, directory: string, signal?: 
   const wsl = isWsl(env);
   const runWithEnv: Run = (command, args, signal) => runCommand(command, args, signal, env);
   let result: string[] | undefined;
-  // ssh from Windows into its own WSL: the Windows clipboard is the user's clipboard, and there is no display.
-  if (wsl && isSsh(env) && sshFromWindowsHost(env, wslHost.gateway)) {
-    result = await viaWslPowerShell(directory, signal, runWithEnv, wslHost.powershell);
-    if (result !== undefined) return result;
-  }
-  if (env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === 'wayland' || wsl) result = await viaTool(save, signal, runWithEnv, 'wl-paste', ['--list-types'], type => ['--type', type, '--no-newline']);
+  // WSLg mirrors the Windows host clipboard, so in WSL it is only the user's clipboard outside SSH.
+  if (env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === 'wayland' || (wsl && !isSsh(env))) result = await viaTool(save, signal, runWithEnv, 'wl-paste', ['--list-types'], type => ['--type', type, '--no-newline']);
   if (result === undefined && env.DISPLAY) result = await viaTool(save, signal, runWithEnv, 'xclip', ['-selection', 'clipboard', '-t', 'TARGETS', '-o'], type => ['-selection', 'clipboard', '-t', type, '-o']);
-  if (!result?.length && wsl && (!isSsh(env) || sshFromWindowsHost(env, wslHost.gateway))) result = (await viaWslPowerShell(directory, signal, runWithEnv, wslHost.powershell)) ?? result;
+  // Over SSH the Windows host's clipboard is not the user's: Windows port forwarding (netsh portproxy) makes every
+  // client, local or remote, appear as the WSL gateway, so the source address cannot tell them apart.
+  if (!result?.length && wsl && !isSsh(env)) result = (await viaWslPowerShell(directory, signal, runWithEnv, powershell)) ?? result;
   if (result === undefined && env.DISPLAY) result = await nativeRead(save);
   if (result !== undefined) return result;
   if (isSsh(env)) throw new ClipboardUnavailable(`Pi 通过 SSH 运行在远端，未找到剪贴板桥接 ${bridgeSocketPath(env)}：请按 docs/PASTE-IMAGE.md 配置 RemoteForward`);

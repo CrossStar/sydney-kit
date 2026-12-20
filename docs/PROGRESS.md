@@ -61,4 +61,5 @@
 
 ### 问题：WSL 内 ssh 会话按 Alt+V 提示缺少桥接
 - 用户环境：Windows 终端（不支持 OSC 5522，DECRQM 无响应）→ ssh → 本机 WSL 2（SSH 客户端 = WSL 默认网关 172.24.224.1，无 DISPLAY，PATH 无 /mnt/c）。
-- 修复：clipboard-reader 识别「从本机 Windows ssh 进 WSL」，直接用 /mnt/c/.../powershell.exe 读 Windows 剪贴板；其他来源的 SSH 仍需桥接。真实会话实测走通（剪贴板为空时返回 []，387ms）。
+- ~~按 SSH 客户端地址 = WSL 网关判断为本机登录并读 Windows 剪贴板~~：错误。用户实际从另一台 Windows 电脑登录，经本机 netsh portproxy 0.0.0.0:2222→WSL:22 转发，客户端地址同样是网关。已撤回，SSH 下一律不读宿主剪贴板。
+- 用户真实路径：另一台 Windows（终端不支持 OSC 5522）→ 本机 portproxy → WSL。可行方案：那台电脑运行 clipboard-bridge + RemoteForward，或在那台电脑本地运行 Pi 并用 /remote。

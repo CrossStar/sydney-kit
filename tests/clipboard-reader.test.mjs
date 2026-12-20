@@ -27,17 +27,11 @@ try{
  // WSL: WSLg has nothing, Windows clipboard has a screenshot.
  const wsl={'wl-paste':()=>null,wslpath:a=>Buffer.from(a[0]==='-w'?'C:\\x\\'+path.basename(a[1]):'/mnt/c/x/'+path.win32.basename(a[1])),'powershell.exe':a=>{assert.ok(a.includes('-STA'));return Buffer.from('\uFEFF{"paths":["C:\\\\x\\\\clipboard-1.png"]}\r\n');}};
  assert.deepEqual(await linux({WSL_DISTRO_NAME:'Ubuntu'},wsl),['/mnt/c/x/clipboard-1.png']);
- // ssh from Windows into its own WSL (client = WSL gateway): no display, SSH variables set, and Windows PATH missing.
- const route='Iface\tDestination\tGateway\nlo\t0000007F\t00000000\neth0\t00000000\t01E018AC\n';
- assert.equal(r.defaultGateway(route),'172.24.224.1');assert.equal(r.defaultGateway('Iface\n'),undefined);
- assert.ok(r.sshFromWindowsHost({SSH_CONNECTION:'172.24.224.1 6004 172.24.237.166 22'},'172.24.224.1'));
- assert.ok(r.sshFromWindowsHost({SSH_CLIENT:'::ffff:127.0.0.1 1 22'},'x'));
- assert.ok(!r.sshFromWindowsHost({SSH_CONNECTION:'10.0.0.9 6004 172.24.237.166 22'},'172.24.224.1'),'another machine never reads this Windows clipboard');
- assert.deepEqual(r.powershellCandidates('C:\\ /mnt/c 9p rw 0 0\nD: /win/d drvfs rw 0 0\nE: /data/c drvfs rw 0 0\n'),['powershell.exe','/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe','/data/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe']);
- const ps='/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
- const viaHost=(env,bridgeResult)=>r.readUnixClipboard(save,temp,undefined,env,'linux',fake({wslpath:wsl.wslpath,[ps]:wsl['powershell.exe']}),async()=>bridgeResult,async()=>undefined,{gateway:'172.24.224.1',powershell:['powershell.exe',ps]});
- assert.deepEqual(await viaHost({WSL_DISTRO_NAME:'U',SSH_CONNECTION:'172.24.224.1 6004 172.24.237.166 22'}),['/mnt/c/x/clipboard-1.png'],'Windows clipboard through the absolute powershell path, no bridge needed');
- await assert.rejects(viaHost({WSL_DISTRO_NAME:'U',SSH_CONNECTION:'10.0.0.9 6004 172.24.237.166 22'}),e=>e instanceof r.ClipboardUnavailable&&/RemoteForward/.test(e.message),'ssh from another machine keeps requiring the bridge');
+ // WSL over SSH never reads the Windows host clipboard: with netsh portproxy every client looks like the WSL gateway.
+ assert.deepEqual(r.powershellCandidates('C:\\ /mnt/c 9p rw 0 0\nE: /data/c drvfs rw 0 0\n'),['powershell.exe','/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe','/data/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe']);
+ let psCalls=0;const counted={...wsl,'wl-paste':()=>{psCalls++;return null;},'powershell.exe':a=>{psCalls++;return wsl['powershell.exe'](a);}};
+ await assert.rejects(linux({WSL_DISTRO_NAME:'U',SSH_CONNECTION:'172.24.224.1 6004 172.24.237.166 22'},counted),e=>e instanceof r.ClipboardUnavailable&&/RemoteForward/.test(e.message));
+ assert.equal(psCalls,0,'neither WSLg nor the Windows clipboard is read over SSH');
  // Real X11 round trip when Xvfb + xclip are installed: put a PNG on the clipboard, read it through the default runner.
  let real='skipped (needs xvfb-run and xclip)';
  const has=c=>{try{execFileSync('which',[c],{stdio:'ignore'});return true;}catch{return false;}};
@@ -51,6 +45,6 @@ try{
    assert.equal(got.length,1);assert.deepEqual(await fs.readFile(got[0]),image);owner.kill();real='passed';
   }finally{x.kill();}
  }
- console.log(`PASS mime sniffing/preference, uri-list parsing, wl-paste image, xclip file list, empty clipboard, Wayland->X11 fallback, missing tools, SSH notice, WSL PowerShell bridge, ssh from the Windows host into WSL; real X11 clipboard ${real}.`);
+ console.log(`PASS mime sniffing/preference, uri-list parsing, wl-paste image, xclip file list, empty clipboard, Wayland->X11 fallback, missing tools, SSH notice, WSL PowerShell bridge, no host clipboard over SSH; real X11 clipboard ${real}.`);
 }finally{await fs.rm(temp,{recursive:true,force:true});}
 process.exit(0);
