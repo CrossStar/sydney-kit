@@ -2,24 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { hostImport } from './helpers/paths.mjs';
 const { createEventBus } = await hostImport('pi-coding-agent/dist/core/event-bus.js');
 const source = readFileSync(new URL('../vendor/pi-ssh-remote/index.ts', import.meta.url), 'utf8');
-const providerCode = stripTypeScriptTypes(source.slice(source.indexOf('  const childProvider ='), source.indexOf('  let releaseBackgroundProvider')), {mode:'transform'});
-const consumerSource = readFileSync(`${process.env.SUBAGENTS_ROOT ?? '/home/sydney/Workspace/projects/pi-subagents'}/src/execution-backend.ts`, 'utf8');
+const providerCode = stripTypeScriptTypes(source.slice(source.indexOf('  const childProvider ='), source.indexOf('  let releaseChildProvider')), {mode:'transform'});
+// Sibling checkout of CrossStar/pi-subagents (override with SUBAGENTS_ROOT), as scripts/test-integrations.mjs resolves it.
+const subagentsRoot = process.env.SUBAGENTS_ROOT ?? fileURLToPath(new URL('../../pi-subagents/', import.meta.url));
+const consumerSource = readFileSync(`${subagentsRoot}/src/execution-backend.ts`, 'utf8');
 const consumerCode = stripTypeScriptTypes(consumerSource.replace(/^import .*\n/, '').replace(/export /g, ''), {mode:'transform'});
 const {captureExecutionBackend, prepareExecutionBackend} = new Function(`${consumerCode}; return {captureExecutionBackend, prepareExecutionBackend}`)();
-test('native Agent and Workflow reach admission without legacy readiness probes',()=>{
- const begin=source.indexOf('  pi.on("tool_call", (event) => {');
- const end=source.indexOf('  const backgroundProvider =',begin);
- assert.ok(begin>=0 && end>begin);
- const code=stripTypeScriptTypes(source.slice(begin,end),{mode:'transform'});
- for(const restoring of [false,true]) {
-  let handler;
-  const pi={on(name,fn){assert.equal(name,'tool_call');handler=fn},events:{emit(){throw Error('unexpected compatibility probe')}}};
-  new Function('pi','routeRemoteTools','restoringSessionState',code)(pi,!restoring,restoring);
-  for(const toolName of ['Agent','SubagentWorkflow']) assert.equal(handler({toolName}),undefined);
- }
+test('native Agent and Workflow are never blocked by an SSH tool_call hook',()=>{
+ // The background-task readiness gate was removed with pi-background-tasks; no tool is intercepted.
+ assert.equal(source.includes('pi.on("tool_call"'),false);
 });
 function fixture(connect) {
  const state={active:true,remote:{client:{},cwd:'/first',command:'ssh first'},restoring:false};

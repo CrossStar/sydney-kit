@@ -39,7 +39,7 @@
 - pi-tui 的 decodePrintableKey 只解码 kitty 序列，普通字符需自行判断。
 
 ### 测试环境说明
-- npm test 中 ssh-agent / ssh-bg / ssh-persistent-real 依赖同级 pi-subagents、pi-background-tasks 仓库，本机缺失，失败与本改动无关。
+- （已解决）ssh-agent 原先硬编码了大小写错误的 pi-subagents 路径；ssh-bg / ssh-persistent-real 等后台测试已随后台代码一起删除。
 
 ### 失败过的方案
 - 无
@@ -63,3 +63,10 @@
 - 用户环境：Windows 终端（不支持 OSC 5522，DECRQM 无响应）→ ssh → 本机 WSL 2（SSH 客户端 = WSL 默认网关 172.24.224.1，无 DISPLAY，PATH 无 /mnt/c）。
 - ~~按 SSH 客户端地址 = WSL 网关判断为本机登录并读 Windows 剪贴板~~：错误。用户实际从另一台 Windows 电脑登录，经本机 netsh portproxy 0.0.0.0:2222→WSL:22 转发，客户端地址同样是网关。已撤回，SSH 下一律不读宿主剪贴板。
 - 用户真实路径：另一台 Windows（终端不支持 OSC 5522）→ 本机 portproxy → WSL。可行方案：那台电脑运行 clipboard-bridge + RemoteForward，或在那台电脑本地运行 Pi 并用 /remote。
+
+## 清理：移除 pi-background-tasks 远端集成
+
+- 原因：pi-background-tasks 已归档，后台作业由 pi-always-on 接管；sydney-kit 中为它写的远端 provider、持久化运行时部署、bg_run 拦截都不再被使用。
+- 删除：src/ssh/{background,persistent-background,runtime-bootstrap}.ts、10 个相关测试、integrations/background/、demo-persistence 与 raspi 测试脚本、PERSISTENCE-DEMO.md。
+- 保留：子代理执行后端（pi-subagents）、src/tools 中对 bg_* 工具名的展示摘要（不依赖该扩展，其他后台扩展也用同名工具）。
+- 下一步（待用户决定）：在 pi-always-on 的 exec 中把 shell 输出落盘、加 systemd-run 内存上限，再让 sydney-kit 的 bash 走它。

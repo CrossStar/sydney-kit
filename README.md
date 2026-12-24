@@ -21,9 +21,7 @@
 | 中转与模型切换 | `/provider` 弹出中转管理窗口：添加时自动拉取模型列表，并可同步、测通、编辑；`Alt+M` 弹出切换窗口，同一模型一键换中转。 |
 | 网页与后台任务摘要 | 为已有的搜索、抓取和后台任务工具提供易读摘要；后台工具名称保留 `bg` 标识。 |
 
-远端 Agent/SubagentWorkflow 需要 **CrossStar/pi-subagents v0.24.0**，通过 `subagents:execution-backend:v1` 原生接口运行；远端持久化后台任务需要 **CrossStar/pi-background-tasks v2.8.0** 和远端 Node.js 22+。两者均需单独安装，不由本插件自动安装。旧的源码补丁集成不再支持。安装与执行范围见 [原生子代理集成说明](integrations/subagents/README.md) 和 [后台持久化说明](integrations/background/PERSISTENT.md)。
-
-持久化演示见 [PERSISTENCE-DEMO](docs/PERSISTENCE-DEMO.md)。本版范围不包含主机 reboot 或服务 restart 恢复保证。历史 `tests/ssh-bg-live.mjs` 带维护者 Windows/raspi 硬编码，仅留作历史参考，不维护、不属于默认测试，也不作为本版通过依据。
+远端 Agent/SubagentWorkflow 需要 **CrossStar/pi-subagents v0.24.0**，通过 `subagents:execution-backend:v1` 原生接口运行，需单独安装，不由本插件自动安装。旧的源码补丁集成不再支持。安装与执行范围见 [原生子代理集成说明](integrations/subagents/README.md)。sydney-kit 不再为 pi-background-tasks 提供远端执行（该扩展已归档，后台作业由 pi-always-on 接管）。
 
 插件只为已有网页、后台任务和 Fusion 工具优化显示，不负责安装这些工具。
 
@@ -270,7 +268,7 @@ npm run package
 
 ## SSH 远程工作区
 
-默认启用 `features.ssh`。使用 `/remote ssh user@host` 连接、`/remote cd /srv/project` 切换远端目录、`/remote disconnect` 返回本地；`features.diff` 控制写入差异。四个标准工具及 user_bash 自动路由；`bg_run` 通过 pi-background-tasks 的原生执行后端接口接入远端，Agent/工作流子代理使用对应适配。不要同时安装上游扩展。认证、主机密钥与依赖说明见 [SSH 使用指南](docs/SSH.md)。已通过 `raspi` 的真实连接、远端命令、文件读取和断开验证。后台任务使用 pi-background-tasks 的原生接口，不再安装后台适配补丁；Agent/工作流适配范围见 [SSH 使用指南](docs/SSH.md)。
+默认启用 `features.ssh`。使用 `/remote ssh user@host` 连接、`/remote cd /srv/project` 切换远端目录、`/remote disconnect` 返回本地；`features.diff` 控制写入差异。四个标准工具及 user_bash 自动路由；Agent/工作流子代理使用对应适配。不要同时安装上游扩展。认证、主机密钥与依赖说明见 [SSH 使用指南](docs/SSH.md)。已通过 `raspi` 的真实连接、远端命令、文件读取和断开验证。Agent/工作流适配范围见 [SSH 使用指南](docs/SSH.md)。
 
 ## 公式渲染迁移
 

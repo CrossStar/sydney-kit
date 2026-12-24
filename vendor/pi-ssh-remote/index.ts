@@ -1,7 +1,5 @@
-import { persistentBackground, persistentRouteId } from "../../src/ssh/persistent-background";
 import { EXECUTION_BACKEND_EVENT, type ExecutionBackendRequest } from "../../src/ssh/child-binding";
 import { pinnedChildTools } from "../../src/ssh/child-tools";
-import { BG_PROVIDER_CHANNEL, remoteBackgroundChild } from "../../src/ssh/background";
 import { routeStateForOwner } from "../../src/ssh/owner";
 import { remoteFileTarget } from "../../src/ssh/path";
 import { executeSnapshotWrite } from "../../src/ssh/snapshot";
@@ -1153,43 +1151,6 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
     }
   };
 
-  pi.on("tool_call", (event) => {
-    if (!routeRemoteTools && !restoringSessionState) return;
-    if (event.toolName === 'bg_delegate' || event.toolName === 'bg_run_pi_attested') return { block: true, reason: 'Remote separate-process agents are unsupported; local execution is forbidden.' };
-    if (event.toolName !== 'bg_run') return;
-    const probe = { available: false };
-    pi.events.emit('sydney-kit:bg-hook:v1', probe);
-    if (!probe.available) return { block: true, reason: 'Upgrade pi-background-tasks to a release with native execution provider and readiness hook support, load it and reload Pi before remote bg_run. See integrations/background/README.md.' };
-  });
-
-  const backgroundProvider = (request: any) => {
-    if (restoringSessionState) { request.error = new Error('SSH route restore pending; local fallback forbidden'); return; }
-    if (!routeRemoteTools) return;
-    if (!remote) { request.error = new Error('SSH route unavailable; local fallback forbidden'); return; }
-    if (request.provider) { request.error = new Error('Multiple background execution providers'); return; }
-    const { client: _client, ...target } = remote;
-    let snapshot: any;
-    try { snapshot = structuredClone(target); } catch (error) { request.error = error; return; }
-    const probe: any = { available: false, includePersistentRuntime: true };
-    pi.events.emit('sydney-kit:bg-hook:v1', probe);
-    if (probe.error !== undefined) {
-      request.error = probe.error;
-      return;
-    }
-    let persistent;
-    try { if (probe.runtimeBundle) persistent = persistentBackground(() => connectRoute(snapshot), probe.runtimeBundle); }
-    catch (error) { request.error = error; return; }
-    request.provider = {
-      id: persistentRouteId(snapshot),
-      cwd: snapshot.cwd,
-      ...(persistent ? { persistent } : {}),
-      spawn(command: string, isAgent: boolean) {
-        if (isAgent) throw new Error('Remote bg_run requires isAgent:false; remote telemetry is unsupported');
-        return remoteBackgroundChild(() => connectRoute(snapshot), snapshot.cwd, command);
-      },
-    };
-  };
-
   const establish = async (parsed: ParsedSsh, cwd: string, ctx?: any): Promise<RemoteState> => {
     let client: SshClient | undefined;
     try {
@@ -1238,7 +1199,6 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
       lastCwd = next.cwd;
       saveEndpointConfig(parsed.command, { remoteCwd: next.cwd }, true);
       persistSessionRemoteState();
-      pi.events.emit('sydney-kit:bg-persistent-ready:v1', {});
       oldClient?.end();
       if (currentCtx) {
         status(currentCtx);
@@ -1275,7 +1235,6 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
     saveEndpointConfig(remote.command, { remoteCwd: resolved }, true);
     status(ctx);
     persistSessionRemoteState();
-    pi.events.emit('sydney-kit:bg-persistent-ready:v1', {});
     return resolved;
   };
 
@@ -1320,7 +1279,6 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
       saveEndpointConfig(command, { remoteCwd: next.cwd }, true);
       status(ctx);
       persistSessionRemoteState();
-      if (!restoringSessionState) pi.events.emit('sydney-kit:bg-persistent-ready:v1', {});
       if (next.unavailableCwd) {
         ctx.ui.notify(`SSH remote directory unavailable: ${next.unavailableCwd}; connected in default directory ${next.cwd}`, "warning");
       } else {
@@ -1499,12 +1457,9 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
       },
     });
   };
-  let releaseBackgroundProvider = () => {};
   let releaseChildProvider = () => {};
   const bindExecutionProviders = () => {
-    releaseBackgroundProvider();
     releaseChildProvider();
-    releaseBackgroundProvider = pi.events.on(BG_PROVIDER_CHANNEL, backgroundProvider);
     releaseChildProvider = pi.events.on(EXECUTION_BACKEND_EVENT, childProvider);
   };
 
@@ -2032,12 +1987,10 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
       ctx.ui.notify(`SSH remote session restore failed: ${(error as Error).message.split("\n")[0]}`, "error");
     } finally {
       restoringSessionState = false;
-      if (remote && routeRemoteTools) pi.events.emit('sydney-kit:bg-persistent-ready:v1', {});
     }
     if (inherited && remote) persistSessionRemoteState();
   });
   pi.on("session_shutdown", async (event) => {
-    releaseBackgroundProvider();
     releaseChildProvider();
     sessionReady = false;
     const previous = remote;

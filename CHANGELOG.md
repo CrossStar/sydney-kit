@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 移除为已归档的 pi-background-tasks 提供远端执行的代码：`src/ssh/background.ts`、`persistent-background.ts`、`runtime-bootstrap.ts`，SSH 扩展里的后台 provider、`bg_run` 拦截和就绪事件，`integrations/background/`、持久化演示与 raspi 测试脚本，以及对应测试。`scripts/test-integrations.mjs` 只再联动 pi-subagents。`tests/ssh-agent.test.mjs` 改为按同级目录定位 pi-subagents（原硬编码路径大小写错误）。工具摘要仍识别 `bg_*` 等工具名，供其他扩展使用。
 - 检测不到 OSC 5522 时，桥接提示会说明原因。撤回「从本机 Windows ssh 进 WSL 时读取 Windows 剪贴板」：经 netsh portproxy 转发的其他电脑也显示为 WSL 网关地址，会读到错误的剪贴板。WSL 中找不到 powershell.exe 时按 /mnt/c 下的绝对路径调用。
 - 图片粘贴默认优先使用 kitty 剪贴板协议（OSC 5522）：终端支持时通过终端读取本地剪贴板（SSH 下无需桥接），并接管终端粘贴键以粘贴图片；不支持的终端自动退回原有读取方式。
 - 新增可选的紧凑输出样式（`/compact-style on|off`，默认关闭）：连续工具调用合并成紧贴的一组，每个工具一行、长组折叠中间；思考块压成一行。只使用公开扩展接口。
