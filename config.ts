@@ -14,8 +14,7 @@ export const messageRules = { top: '▔', bottom: '▁' };
 export const compactStyle = { enabled: false, maxGroup: 6, groupHead: 2, groupTail: 2, memberLimit: 512 };
 export const compact = {
   showExpandedArgs: false,
-  nameWidth: 7, nameCacheEntries: 256, editPreviewLines: 6, errorLines: 3, webPreviewLines: 4,
-  filePreviewLines: 5, taskPreviewLines: 4, logPreviewLines: 6,
+  nameWidth: 7, editPreviewLines: 6, errorLines: 3, filePreviewLines: 5,
   icons: { success: '✓', failure: '✗', mutation: '✎', running: '…', cancelled: '■' },
   mutationTools: ['edit', 'write', 'apply_patch'],
   indent: '    ', ellipsis: '…',

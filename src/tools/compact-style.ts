@@ -3,7 +3,7 @@ import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { compactStyle as cfg } from '../../config';
-import { toolBase, webKind } from './catalog';
+import { toolBase } from './catalog';
 
 /**
  * Optional agy-like transcript style, built only on public extension APIs:
@@ -18,13 +18,14 @@ import { toolBase, webKind } from './catalog';
 type Slot = { type: 'break' } | { type: 'assistant'; message: any };
 export type Member = { render(width: number): string[]; failed(): boolean; name: string; args: any };
 
-/** Tools drawn by sydney-kit's compact renderer; remote management actions use their own renderer. */
-export const ownsTool = (name: string, args: any) => !(name === 'remote' && args?.action !== 'exec');
+export type Owns = (name: string, args: any) => boolean;
+/** Default: tools drawn by sydney-kit's compact renderer; remote management actions use their own renderer. */
+export const ownsTool: Owns = (name, args) => !(name === 'remote' && args?.action !== 'exec');
 
 const visible = (b: any) => (b?.type === 'text' && !!b.text?.trim()) || (b?.type === 'thinking' && !!b.thinking?.trim());
 
 /** Maps every grouped tool-call id to its group (shared array). Visible text/thinking, user turns and foreign tools split groups. */
-export function computeGroups(slots: Slot[]): Map<string, string[]> {
+export function computeGroups(slots: Slot[], owns: Owns = ownsTool): Map<string, string[]> {
   const out = new Map<string, string[]>();
   let current: string[] = [];
   const close = () => { if (current.length) for (const id of current) out.set(id, current); current = []; };
@@ -32,7 +33,7 @@ export function computeGroups(slots: Slot[]): Map<string, string[]> {
     if (slot.type === 'break') { close(); continue; }
     const content: any[] = Array.isArray(slot.message?.content) ? slot.message.content : [];
     for (const block of content) {
-      if (block?.type === 'toolCall') { if (ownsTool(block.name, block.arguments)) current.push(block.id); else close(); }
+      if (block?.type === 'toolCall') { if (owns(block.name, block.arguments)) current.push(block.id); else close(); }
       else if (visible(block)) close();
     }
     const stop = slot.message?.stopReason;
@@ -42,7 +43,7 @@ export function computeGroups(slots: Slot[]): Map<string, string[]> {
   return out;
 }
 
-const signature = (message: any) => (Array.isArray(message?.content) ? message.content : [])
+const signature = (message: any, ownsTool: Owns) => (Array.isArray(message?.content) ? message.content : [])
   .map((b: any) => b?.type === 'toolCall' ? `c${b.id}${ownsTool(b.name, b.arguments) ? '' : 'x'}` : visible(b) ? b.type[0] : '').join(',') + `|${message?.stopReason ?? ''}`;
 
 const kind = (name: string): string => {
@@ -51,7 +52,6 @@ const kind = (name: string): string => {
   if (base === 'read') return '次读取';
   if (['edit', 'write', 'apply_patch'].includes(base)) return '次编辑';
   if (['grep', 'find', 'ls'].includes(base)) return '次搜索';
-  if (webKind(name)) return '次网页';
   return '个其他操作';
 };
 
@@ -77,11 +77,17 @@ export class CompactStyle {
   private liveSig?: string;
   private groups = new Map<string, string[]>();
   private members = new Map<string, Member>();
+  private owns: Owns = ownsTool;
   constructor(private file?: string, initial: boolean = cfg.enabled) {
     this.enabled = initial;
     if (!file) return;
     try { const v = JSON.parse(readFileSync(file, 'utf8')).enabled; if (typeof v === 'boolean') this.enabled = v; } catch {}
   }
+
+  /** The compact renderer reports which tools it draws (others keep their own renderer and split groups). */
+  setOwnership(owns: Owns) { this.owns = owns; this.regroup(); }
+  /** Ownership can change once a tool's renderer is resolved; recompute so foreign tools split groups. */
+  regroup() { this.liveSig = undefined; this.groups = computeGroups(this.slots, this.owns); }
 
   set(on: boolean) {
     this.enabled = on;
@@ -101,7 +107,7 @@ export class CompactStyle {
       try { messages = sessionEntryToContextMessages(entry); } catch {}
       for (const m of messages) this.push(m);
     }
-    this.groups = computeGroups(this.slots);
+    this.groups = computeGroups(this.slots, this.owns);
   }
   private push(message: any) {
     const role = message?.role;
@@ -113,13 +119,13 @@ export class CompactStyle {
   messageStart(message: any) {
     this.push(message);
     if (message?.role === 'assistant') { this.live = this.slots.length - 1; this.liveSig = undefined; this.update(message); }
-    else this.groups = computeGroups(this.slots);
+    else this.groups = computeGroups(this.slots, this.owns);
   }
   update(message: any, end = false) {
     if (message?.role !== 'assistant' || this.live === undefined) return;
     this.slots[this.live] = { type: 'assistant', message };
-    const sig = signature(message);
-    if (sig !== this.liveSig) { this.liveSig = sig; this.groups = computeGroups(this.slots); }
+    const sig = signature(message, this.owns);
+    if (sig !== this.liveSig) { this.liveSig = sig; this.groups = computeGroups(this.slots, this.owns); }
     if (end) this.live = undefined;
   }
   groupOf(id: string) { return this.groups.get(id); }

@@ -5,18 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 const {createJiti}=await hostImport('pi-coding-agent/dist/core/extensions/jiti-loader.js');
 const jiti=createJiti(import.meta.url,{alias:{'@earendil-works/pi-coding-agent':hostPath('pi-coding-agent/dist/index.js')}});
-const {snapshot,childrenOf,transcript}=await jiti.import(projectRoot+'/src/sessions/storage.ts');
+const storage=await jiti.import(projectRoot+'/src/sessions/storage.ts');
+const {snapshot,transcript}=storage;
+assert.equal(storage.childrenOf,undefined,'no knowledge of other extensions\' session records');
 const {SessionManager}=await hostImport('pi-coding-agent/dist/index.js');
 const {default:register}=await jiti.import(projectRoot+'/src/sessions/index.ts');
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'sessions-test-'));
 try {
- const parent=path.join(temp,'parent.jsonl'),child=path.join(temp,'child.jsonl'),fork=path.join(temp,'fork.jsonl');
- const entries=[{type:'session',version:1,id:'old',cwd:temp},{type:'custom',customType:'subagents:record',data:{sessionFile:child}},{type:'message',message:{role:'user',content:'实现会话选择'}}];
+ const parent=path.join(temp,'parent.jsonl');
+ const entries=[{type:'session',version:1,id:'old',cwd:temp},{type:'message',message:{role:'user',content:'实现会话选择'}}];
  await fs.writeFile(parent,entries.map(e=>JSON.stringify(e)).join('\n'));
  const original=await fs.readFile(parent);
- const list=[{path:child,cwd:temp,parentSessionPath:parent},{path:fork,cwd:temp,parentSessionPath:parent}];
- const hidden=await childrenOf(list);
- assert.ok(hidden.has(child)); assert.ok(!hidden.has(fork));
  const snap=await snapshot(parent); assert.deepEqual(await fs.readFile(parent),original);
  assert.equal(transcript(entries,4).length,4);
  await fs.appendFile(parent,'\n{}');assert.notEqual((await snapshot(parent)).fingerprint,snap.fingerprint);
@@ -65,8 +64,8 @@ try {
     input:async()=>{steps.push('search');return '';},
     select:async(title,options)=>{
      steps.push('select');assert.equal(title,'选择要重命名的会话');
-     assert.equal(options.length,3);
-     assert.ok(options[2].includes('原始标题'));return options[2];
+     assert.equal(options.length,2,'one scope toggle plus the session; no child-session toggle');
+     assert.ok(options[1].includes('原始标题'));return options[1];
     },
     editor:async(title,value)=>{
      steps.push('preview');assert.equal(title,'标题预览（确认前不会写入）');assert.equal(value,'生成的标题');
@@ -94,5 +93,5 @@ try {
   assert.deepEqual(notifications,scenario==='changed-during-generation'?[{message:'会话已变化，请重新预览。',level:'warning'}]:[]);
  }
  console.log('PASS /sessions rename UI: preview/confirmation cancellation, edited title persistence, concurrent file change rejection');
- console.log('PASS record identification, fork retention, read-only legacy preview, fingerprint, transcript cap, name/id races, cancellation, missing complete, one attempt');
+ console.log('PASS read-only legacy preview, fingerprint, transcript cap, name/id races, cancellation, missing complete, one attempt');
 } finally {await fs.rm(temp,{recursive:true,force:true});}

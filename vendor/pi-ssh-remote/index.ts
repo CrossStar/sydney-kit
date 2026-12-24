@@ -1,5 +1,3 @@
-import { EXECUTION_BACKEND_EVENT, type ExecutionBackendRequest } from "../../src/ssh/child-binding";
-import { pinnedChildTools } from "../../src/ssh/child-tools";
 import { routeStateForOwner } from "../../src/ssh/owner";
 import { remoteFileTarget } from "../../src/ssh/path";
 import { executeSnapshotWrite } from "../../src/ssh/snapshot";
@@ -1390,7 +1388,8 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
   const isTextMimeType = (mime: string): boolean =>
     mime.startsWith("text/") || /\/(?:json|ld\+json|xml|javascript|x-sh|x-shellscript|x-empty)$/.test(mime);
 
-  const fileBackend = async (raw: string, selected: RemoteState | null = remote) => {
+  const fileBackend = async (raw: string) => {
+    const selected = remote;
     if (!selected) throw new Error("SSH remote is not connected");
     const client = selected.client, cwd = selected.cwd;
     const home = /^@?~(?:\/|$)/.test(raw)
@@ -1409,58 +1408,6 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
       mkdir: async () => { await execRemote(client, `mkdir -p -- ${quote(target.directory)}`); },
     };
     return { client, target, read, write, host: selected.label };
-  };
-
-  const childProvider = (request: ExecutionBackendRequest) => {
-    if (!routeRemoteTools && !restoringSessionState) return;
-    request.claim({
-      version: 1,
-      id: 'sydney-kit:ssh',
-      capture() {
-        if (restoringSessionState || !remote) return { ok: false, code: 'unavailable', message: 'SSH route unavailable or restoring; local fallback forbidden' };
-        const target = structuredClone((({ client, ...route }) => route)(remote));
-        return { ok: true, binding: {
-      version: 1, id: 'sydney-kit:ssh', cwd: target.cwd, platform: 'linux',
-      capabilities: Object.freeze({ worktree: false, cwdOverride: false, memory: false, nesting: false, extensions: false, skills: false, shellGates: false }),
-      async prepare(toolNames: readonly string[], signal?: AbortSignal) {
-        signal?.throwIfAborted();
-        const unsupported = toolNames.filter(name => !['read','write','edit','bash','grep','find','ls'].includes(name));
-        if (unsupported.length) throw new Error(`Unsupported SSH child tools: ${unsupported.join(', ')}`);
-        const connecting = connectRoute(target).then(client => {
-          if (signal?.aborted) { client.end(); signal.throwIfAborted(); }
-          return client;
-        });
-        const client = await untilAborted(connecting, signal);
-        let disposed = false;
-        const dispose = async () => { if (!disposed) { disposed = true; client.end(); } };
-        const state = { ...target, client };
-        try {
-          signal?.throwIfAborted();
-          const tools = await pinnedChildTools(toolNames, state.cwd, {
-            file: (path) => fileBackend(path, state),
-            exec: async (command, signal, timeout) => {
-              const seconds = parseRemoteTimeout(timeout ?? DEFAULT_REMOTE_TIMEOUT_SECONDS);
-              const stream = await openAbortableExec(client, `cd -- ${quote(state.cwd)} && ${withRemoteTimeout(command, seconds)}`, signal);
-              const chunks: Buffer[] = [];
-              let bytes = 0;
-              const collect = (data: Buffer) => { if (bytes < 50000) chunks.push(Buffer.from(data).subarray(0, 50000 - bytes)); bytes += data.length; };
-              const { code, timedOut } = await runExecChannel(stream, seconds, collect, collect, signal);
-              if (timedOut) throw new Error('Remote child command timed out');
-              return { output: Buffer.concat(chunks).toString(), exitCode: code ?? 1 };
-            },
-          });
-          signal?.throwIfAborted();
-          return { tools, dispose };
-        } catch (error) { await dispose(); throw error; }
-      },
-        }};
-      },
-    });
-  };
-  let releaseChildProvider = () => {};
-  const bindExecutionProviders = () => {
-    releaseChildProvider();
-    releaseChildProvider = pi.events.on(EXECUTION_BACKEND_EVENT, childProvider);
   };
 
   const executeRemoteRead = async (id: string, params: any, signal: AbortSignal | undefined, update: any) => {
@@ -1952,7 +1899,6 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
 
   pi.on("turn_start", () => { turnOutputBytes = 0; });
   pi.on("session_start", async (event, ctx) => {
-    bindExecutionProviders();
     const settings = SettingsManager.create(ctx.cwd, getAgentDir(), {
       projectTrusted: ctx.isProjectTrusted(),
     });
@@ -1991,7 +1937,6 @@ function initializeOwner(pi: ExtensionAPI, ownerRoute: ReturnType<typeof routeSt
     if (inherited && remote) persistSessionRemoteState();
   });
   pi.on("session_shutdown", async (event) => {
-    releaseChildProvider();
     sessionReady = false;
     const previous = remote;
     const preserveConnection = event.reason === "reload" || event.reason === "new" || event.reason === "fork";

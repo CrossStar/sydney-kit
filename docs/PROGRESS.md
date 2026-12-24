@@ -70,3 +70,10 @@
 - 删除：src/ssh/{background,persistent-background,runtime-bootstrap}.ts、10 个相关测试、integrations/background/、demo-persistence 与 raspi 测试脚本、PERSISTENCE-DEMO.md。
 - 保留：子代理执行后端（pi-subagents）、src/tools 中对 bg_* 工具名的展示摘要（不依赖该扩展，其他后台扩展也用同名工具）。
 - 下一步（待用户决定）：在 pi-always-on 的 exec 中把 shell 输出落盘、加 systemd-run 内存上限，再让 sydney-kit 的 bash 走它。
+
+## 解耦清理（用户原则：插件之间不做接口耦合）
+
+- 移除：SSH 子代理执行后端（child-binding/child-tools、childProvider）、`/sessions` 的子会话识别（subagents:record）、子会话迁移/修复脚本、scripts/test-integrations.mjs、integrations/subagents、其他插件工具的 presenter（web/background/interactive）与 result-names。
+- 改动：compact 渲染器只对 Pi 内置工具强制使用自己的样式；其他工具若自带渲染器则保留（resolver 返回 next()），并通知紧凑样式重新分组。
+- 新增 AGENTS.md 写明原则。npm test 16 个脚本全部通过。
+- 后续“断网不丢的远端 bash”只能在 sydney-kit 内自行实现（setsid + 输出落盘 + systemd-run 内存上限），不借用 pi-always-on。

@@ -20,7 +20,7 @@ let baseEvents=0;await entry({events:createEventBus(),on(){baseEvents++}});
 for(const footer of [false,true])for(const compact of [false,true]){
  features.footer=footer;features.compact=compact;let events=0,commands=0,renders=0;
  await entry({events:createEventBus(),on(){events++},registerCommand(){commands++},registerToolRenderer(r){resolver=r;renders++}});
- assert.equal(commands,footer?1:0);assert.equal(renders,compact?1:0);assert.equal(events>baseEvents,footer||compact);
+ assert.equal(commands,footer?1:0);assert.equal(renders,compact?1:0);assert.equal(events>baseEvents,footer,'footer subscribes to session events; the compact renderer is stateless');
 }
 features.footer=false;features.compact=false;
 const {default:interfaceEntry}=await jiti.import(root+'/entries/interface.ts');
@@ -88,58 +88,37 @@ try {
  }
  await assert.rejects(()=>sdk.createReadToolDefinition(temp).execute('missing',{path:'missing.txt'},undefined,undefined,{cwd:temp}));
 }finally{fs.rmSync(temp,{recursive:true,force:true})}
-for (const [name,args,details,text] of [
- ['web_search',{queries:['Pi rendering','中文测试']},{totalResults:3},'Source: Pi Docs (https://pi.dev)'],
- ['fetch_content',{urls:['https://pi.dev','https://example.com']},{successful:2,urlCount:2},'## Fetched URLs\n\n- Pi Docs (123 chars)\n- Example (456 chars)'],
- ['get_search_content',{responseId:'abc',urlIndex:0},{returnedChars:42},'Readable page content'],
- ['source_check',{claim:'A claim'},{sourceCount:2},'Source evidence'],
- ['mcp__web__web_search',{query:'test'},{totalResults:1},'Source: test'],
-]) {
- const r=resolver(name,()=>undefined),ctx={state:{},cwd:'F:/Workspace',expanded:false,isError:false};
- const c=r.renderCall(args,theme,ctx);r.renderResult({details,content:[{type:'text',text}]},{expanded:false,isPartial:false},theme,ctx);
- assert.ok(c.render(80).length>1);assert.ok(!c.render(80)[0].includes('{'));
- for(const width of [1,20,80,120])assert.ok(c.render(width).every(l=>visibleWidth(l)<=width));
- r.renderResult({details:{error:'network failure'},content:[{type:'text',text:'network failure'}]},{expanded:false,isPartial:false},theme,ctx);
- assert.ok(c.render(80)[0].startsWith('✗'));
+// Decoupled: tools of other extensions are never parsed by name. One with its own renderer keeps it;
+// one without gets the generic one-line summary from its first known argument.
+{
+ const own={renderCall:()=> 'own call',renderResult:()=> 'own result'};
+ assert.equal(resolver('web_search',()=>own),own,'foreign renderer is kept');
+ assert.equal(resolver('bg_run',()=>({name:'bg_run',execute(){},renderCall:own.renderCall})).renderCall,own.renderCall);
+ for (const name of ['web_search','bg_status','ask_user_question','mcp__web__web_search']) {
+  const r=resolver(name,()=>({name,execute(){}})),ctx={state:{},cwd:'F:/Workspace',expanded:false,isError:false};
+  const c=r.renderCall({query:'中文测试'},theme,ctx);r.renderResult({details:{totalResults:3,status:'running'},content:[{type:'text',text:'line 1\nline 2'}]},{expanded:false,isPartial:false},theme,ctx);
+  const lines=c.render(80);
+  assert.equal(lines.length,1,`${name}: generic one-line summary, no plugin-specific previews`);
+  assert.ok(lines[0].includes('中文测试'),name);assert.ok(!/results|running/.test(lines[0]),`${name}: details not interpreted`);
+  for(const w of [1,20,80,120])assert.ok(c.render(w).every(l=>visibleWidth(l)<=w));
+ }
 }
 for(const [name,args,details,text,icon,expected] of [
  ['read',{path:'F:/Workspace/a.ts',offset:10,limit:6},{},'const value = 1;','✓','从第 10 行'],
  ['bash',{command:'node test.js'},{exitCode:1,stderr:'Actual failure'},'normal output\nnoise','✗','Actual failure'],
  ['bash',{command:'node test.js'},{exitCode:0},'Error is just a string in this successful output','✓','exit 0'],
- ['web_enable',{}, {},'Enabled tools','✓','启用网页工具'],
- ['multi_tool_use.parallel',{tool_uses:[{recipient_name:'functions.read'},{recipient_name:'functions.ls'}]}, {},'done','✓','functions.read'],
  ['mcp__custom__lookup',{queries:['中文','test']},{},'result','✓','中文'],
  ['find',{pattern:'*.ts',path:'F:/Workspace'},{},'F:/Workspace/a.ts\nF:/Workspace/b.ts','✓','a.ts'],
  ['grep',{pattern:'hello',path:'F:/Workspace'},{matchCount:1},'F:/Workspace/a.ts:12:hello','✓','a.ts:12'],
  ['ls',{path:'F:/Workspace'},{},'src/\nREADME.md','✓','src/'],
- ['ask_user_question',{questions:[{header:'Scope'}]},{answers:{Scope:'Visual only'}},'','✓','Scope → Visual only'],
- ['bg_run',{name:'Tests'},{status:'running'},'Started task','…','running'],
- ['bg_result',{taskId:'a'},{status:'not_ready'},'Not ready','…','not_ready'],
- ['bg_status',{}, {tasks:[{name:'Tests',status:'completed',durationMs:1500}]},'','✓','Tests · completed'],
- ['bg_kill',{taskId:'a'},{status:'killed'},'Task stopped','■','killed'],
- ['ask_user_question',{questions:[]},{cancelled:true},'Cancelled','■','已取消'],
- ['bg_result',{taskId:'a'},{status:'failed',error:'Failure'},'Failure','✗','Failure'],
- ['bg_logs',{taskId:'a'},{},Array.from({length:20},(_,i)=>'log '+i).join('\n'),'✓','log 19'],
 ]) {
  const r=resolver(name,()=>undefined),ctx={state:{},cwd:'F:/Workspace',expanded:false,isError:false};
  const c=r.renderCall(args,theme,ctx);r.renderResult({details,content:[{type:'text',text}]},{expanded:false,isPartial:false},theme,ctx);
  assert.ok(c.render(80)[0].startsWith(icon),name);assert.ok(c.render(80).some(l=>l.includes(expected)),name);
- if(name.startsWith('bg_'))assert.ok(c.render(80)[0].includes(name.replace('bg_','bg ')),`background label: ${name}`);
  for(const w of [1,20,80,120])assert.ok(c.render(w).every(l=>visibleWidth(l)<=w));
  r.renderResult({details,content:[{type:'text',text}]},{expanded:true,isPartial:false},theme,ctx);
  assert.ok(!c.render(80).some(l=>l.trim()==='参数'));
 }
-const {ResultNames}=await jiti.import(root+'/src/tools/result-names.ts');
-const names=new ResultNames();
-names.remember('bg_run',{name:'TypeScript检查'},{details:{taskId:'task-123456'},content:[]});
-assert.ok(names.describe('bg_logs',{taskId:'task-123'}).includes('TypeScript检查'));
-names.remember('bg_run',{name:'Another'},{details:{taskId:'task-123999'},content:[]});
-assert.equal(names.describe('bg_logs',{taskId:'task-123'}),undefined,'ambiguous IDs stay raw');
-names.remember('web_search',{queries:['第一条','第二条']},{details:{responseId:'response-1'},content:[]});
-assert.equal(names.describe('get_search_content',{responseId:'response-1',queryIndex:1}),'第一条 · 第二条 · query 1');
-assert.equal(names.describe('get_search_content',{responseId:'response-1',query:'explicit'}),undefined);
-names.clear();assert.equal(names.describe('bg_logs',{taskId:'task-123456'}),undefined);
-console.log('PASS: session-local task/source names, unique prefixes, explicit arguments and cache reset.');
-console.log('PASS: file/search/task/question adapters, pending vs completed states, output-first expansion and widths.');
-console.log('PASS: web query arrays, URL arrays, previews, real result counts, namespace aliases, errors and narrow widths.');
+console.log('PASS: built-in read/bash/find/grep/ls presenters, pending vs completed states, output-first expansion and widths.');
+console.log('PASS: foreign tools keep their own renderer or get the generic summary; no plugin-specific parsing.');
 console.log('PASS: actual built-in rg/PowerShell/read/write/edit/long-output/missing-file smoke; component widths; feature flags; footer output equality across 42 fixtures.');

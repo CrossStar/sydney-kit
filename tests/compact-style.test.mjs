@@ -110,7 +110,17 @@ try {
   style.set(false);
   assistant.setHiddenThinkingLabel('Thinking...');
   assert.ok(assistant.render(70).map(strip).filter(l => l.trim()).length > 2, 'off restores full thinking');
-  console.log('PASS compact style: grouping, persistence, streaming owner, folding, failures, expand, restore, toggle, thinking line');
+  // A tool from another extension that ships its own renderer keeps it and splits groups.
+  {
+    const s2 = new CompactStyle(undefined, true);
+    let resolver2; registerCompact({ on() {}, registerToolRenderer: f => resolver2 = f }, s2);
+    s2.rebuild([{ type: 'message', message: { role: 'assistant', stopReason: 'toolUse', content: [call('a1'), call('f1', 'foreign_tool', {}), call('a2')] } }]);
+    assert.deepEqual(s2.groupOf('a1'), ['a1', 'f1', 'a2'], 'before the renderer is known');
+    const own = { renderCall: () => 'own' };
+    assert.equal(resolver2('foreign_tool', () => own), own);
+    assert.deepEqual(s2.groupOf('a1'), ['a1']); assert.deepEqual(s2.groupOf('a2'), ['a2']); assert.equal(s2.groupOf('f1'), undefined);
+  }
+  console.log('PASS compact style: grouping, persistence, streaming owner, folding, failures, expand, restore, toggle, thinking line, foreign renderers split groups');
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

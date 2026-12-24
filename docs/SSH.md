@@ -14,11 +14,7 @@
 
 远端需要 SSH/SFTP、bash、GNU timeout，以及所用命令（文件检测需要 file）。read/write/edit/bash 和用户 `!` shell 命令路由到远端。服务端记忆 JSON 的精确本地路径是明确的本地例外；完整超限命令输出也保存本地。底栏显示 SSH 目标和本地 cwd，避免混淆。
 
-不再为 pi-background-tasks 的 `bg_run` 提供远端执行：该扩展已归档，长时间作业由 pi-always-on 的 `ao_run` 托管（其 exec 守护进程运行在远端，与本插件的 SSH 连接无关）。
-
-Agent/SubagentWorkflow 使用原生 `subagents:execution-backend:v1` 契约，不再安装源码补丁。provider 独占 SSH 连接并仅构造 scope 请求的 read/bash/write/edit/grep/find/ls；powershell 被拒绝。搜索支持 context 并保留错误状态，GNU 搜索的忽略文件和 glob 语义仍与本地不同。
-
-仅支持实现 `subagents:execution-backend:v1` 的新版 pi-subagents fork；请同时加载新版 subagents 和 sydney-kit。不探测旧版本、不使用补丁标记，也不额外要求 RPC 能力声明。原生消费方在接纳任务时捕获执行环境，恢复中或不可用的 SSH 路由直接报错。执行范围见 [原生子代理集成说明](../integrations/subagents/README.md)。
+本插件不为其他插件提供远端执行（例如子代理、后台任务）：只有本插件注册的 read/write/edit/bash、`remote` 工具和用户 `!` 命令走 SSH。其他插件需要远端执行时应自行实现。
 
 断开后恢复本地工具。连接错误不会自动重放工具操作：失败时变更可能已经发生，先检查目标状态再决定是否重试。连接恢复本身仍可进行。写入快照最多读取 `diffs.maxSnapshotBytes`，二进制、超限或不可读文件不展示前后差异；快照失败不会阻止写入。
 

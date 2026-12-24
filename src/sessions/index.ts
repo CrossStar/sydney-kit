@@ -1,7 +1,7 @@
 import { SessionManager, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { resolve } from 'node:path';
 import { session } from '../../config';
-import { childrenOf, snapshot, transcript } from './storage';
+import { snapshot, transcript } from './storage';
 
 export default function sessions(pi: ExtensionAPI) {
   const attempted = new Set<string>();
@@ -34,11 +34,6 @@ export default function sessions(pi: ExtensionAPI) {
     attempted.add(id);
     const rev = revision;
     void (async () => {
-      const path = ctx.sessionManager.getSessionFile();
-      const list = await SessionManager.list(ctx.cwd, ctx.sessionManager.getSessionDir());
-      const header = ctx.sessionManager.getHeader?.();
-      if (path && !list.some(s => s.path === path)) list.push({path, cwd: ctx.cwd, parentSessionPath: header?.parentSession} as any);
-      if (path && (await childrenOf(list)).has(resolve(path))) return;
       if (stopped) return;
       const title = await generate(ctx, ctx.sessionManager.getBranch());
       if (title && !stopped && revision === rev && ctx.sessionManager.getSessionId() === id && !ctx.sessionManager.getSessionName()) pi.setSessionName(title);
@@ -50,21 +45,18 @@ export default function sessions(pi: ExtensionAPI) {
       if (ctx.mode !== 'tui') return;
       await ctx.waitForIdle();
       const rename = args.trim() === 'rename';
-      let all = false, children = false;
+      let all = false;
       try {
         while (!stopped) {
           const list = all ? await SessionManager.listAll() : await SessionManager.list(ctx.cwd, ctx.sessionManager.getSessionDir());
-          const hidden = await childrenOf(list);
           const query = await ctx.ui.input('搜索会话（名称、项目或内容；空白显示全部）');
           if (query === undefined || stopped) return;
-          const filtered = list.filter(s => (children || !hidden.has(resolve(s.path))) && `${s.name ?? ''} ${s.cwd} ${s.firstMessage} ${s.allMessagesText}`.toLowerCase().includes(query.toLowerCase()));
+          const filtered = list.filter(s => `${s.name ?? ''} ${s.cwd} ${s.firstMessage} ${s.allMessagesText}`.toLowerCase().includes(query.toLowerCase()));
           const labels = filtered.map(s => `${s.name || s.firstMessage || '未命名'} · ${s.cwd} · ${s.id}`);
           const scope = all ? '切换：当前项目' : '切换：全部项目';
-          const subs = children ? '切换：隐藏子会话' : '切换：显示子会话';
-          const choice = await ctx.ui.select(rename ? '选择要重命名的会话' : '选择会话', [scope, subs, ...labels]);
+          const choice = await ctx.ui.select(rename ? '选择要重命名的会话' : '选择会话', [scope, ...labels]);
           if (!choice || stopped) return;
           if (choice === scope) { all = !all; continue; }
-          if (choice === subs) { children = !children; continue; }
           const selected = filtered[labels.indexOf(choice)];
           if (!selected) return;
           if (!rename) { await ctx.waitForIdle(); await ctx.switchSession(selected.path); return; }

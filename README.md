@@ -19,11 +19,8 @@
 | 图片粘贴 | 按 `Alt+V` 添加真实图片附件，支持连续粘贴多张和整段删除图片占位。终端支持 kitty 剪贴板协议（OSC 5522，如 kitty、较新的 Ghostty）时默认通过终端读取本地剪贴板，SSH 下也无需额外配置，终端自己的粘贴键也能粘贴图片；其他终端按平台读取（Windows、macOS、Linux），SSH 下可用剪贴板桥接。 |
 | 紧凑输出样式（可选） | `/compact-style on` 后，连续的工具调用合并成紧贴的一组，每个工具一行，过长的组折叠中间部分；思考块压成一行 `○ Thought (…)`。默认关闭。 |
 | 中转与模型切换 | `/provider` 弹出中转管理窗口：添加时自动拉取模型列表，并可同步、测通、编辑；`Alt+M` 弹出切换窗口，同一模型一键换中转。 |
-| 网页与后台任务摘要 | 为已有的搜索、抓取和后台任务工具提供易读摘要；后台工具名称保留 `bg` 标识。 |
 
-远端 Agent/SubagentWorkflow 需要 **CrossStar/pi-subagents v0.24.0**，通过 `subagents:execution-backend:v1` 原生接口运行，需单独安装，不由本插件自动安装。旧的源码补丁集成不再支持。安装与执行范围见 [原生子代理集成说明](integrations/subagents/README.md)。sydney-kit 不再为 pi-background-tasks 提供远端执行（该扩展已归档，后台作业由 pi-always-on 接管）。
-
-插件只为已有网页、后台任务和 Fusion 工具优化显示，不负责安装这些工具。
+sydney-kit 不实现其他插件的接口，也不解析其他插件的工具输出：其他插件的工具保留各自的渲染器，没有渲染器时使用通用的一行摘要。
 
 插件不修改 Pi 安装目录中的任何文件。早期版本的代码块样式、上下文压缩卡片和 Tern 图片补丁需要修改 Pi 安装文件，已归档到 [archive/host-patches](archive/host-patches/README.md)，不再默认执行。
 
@@ -133,9 +130,9 @@ Git 和手动目录安装均通过 `package.json` 默认加载四个入口（不
 
 ## 会话管理
 
-`entries/interface.ts` 默认启用 `features.sessions`。终端交互模式下，未命名会话在首次 `agent_settled` 后尝试自动命名，每个会话在本次加载期间只尝试一次；已命名会话和由 `subagents:record` 中 `sessionFile` 明确记录的子会话跳过，普通 fork 保留。
+`entries/interface.ts` 默认启用 `features.sessions`。终端交互模式下，未命名会话在首次 `agent_settled` 后尝试自动命名，每个会话在本次加载期间只尝试一次；已命名会话跳过。
 
-- `/sessions`：先输入搜索词，再选择会话；搜索名称、项目路径和消息内容。可切换当前项目／全部项目、隐藏／显示子会话，默认当前项目且隐藏子会话。
+- `/sessions`：先输入搜索词，再选择会话；搜索名称、项目路径和消息内容。可切换当前项目／全部项目，默认当前项目。列表来自 Pi 自己的会话目录。
 - `/sessions rename`：选择会话后，由当前模型生成标题，编辑预览并确认才写入；取消不写入，期间会话变化则拒绝应用。历史会话通过追加 `session_info` 保存名称。
 
 标题生成使用当前模型的 `modelRegistry.complete`，缺少该能力或模型时跳过。`session.autoName` 默认 `true`；`session.transcriptChars` 默认 `12000`，限制发送的用户／助手文字；`session.timeoutMs` 默认 `15000`。关闭自动命名仍可使用上述命令，关闭 `features.sessions` 则停用整个功能。
@@ -165,25 +162,6 @@ Git 和手动目录安装均通过 `package.json` 默认加载四个入口（不
 
 API Key 与 `/login` 一样写入 `~/.pi/agent/auth.json`（明文、权限 600），models.json 只保存地址、协议和模型。编辑表单里 API Key 留空表示不修改；填写新 key 会写入 auth.json，并移除 models.json 里残留的 `apiKey`。删除中转时一并删除它在 auth.json 中的 key。写 auth.json 时使用与 Pi 相同的文件锁，Pi 无需 `/reload` 即可读到新 key，写前同样备份到 `sydney-kit/backups/`。新加入 `enabledModels` 的模型在新会话中加入 Ctrl+P 循环；`Alt+M` 和 `/model` 立即可用。Pi 自带的 `/model`（`Ctrl+L`）和 `/scoped-models` 不受影响。
 
-## 历史子会话离线迁移
-
-现有 `/sessions` 的过滤只影响扩展命令，不改变原生 `pi -r`。原生会话列表扫描项目目录直属 JSONL。新子会话目录需要支持 `getAgentDir()/subagent-sessions` 的新版 pi-subagents；本工具不修改或升级该扩展。
-
-先退出所有可能写入相关会话的 Pi（包括后台子代理），然后运行：
-
-```sh
-node scripts/migrate-subagent-sessions.mjs --sessions-root ~/.pi/agent/sessions --destination ~/.pi/agent/subagent-sessions
-# 核对 dry-run 中所有 source/target 后执行
-node scripts/migrate-subagent-sessions.mjs --apply
-# 使用输出的 manifest 路径恢复
-node scripts/migrate-subagent-sessions.mjs --rollback /absolute/path/to/manifest.json --apply
-node scripts/test.mjs migrate-subagent-sessions
-```
-
-默认路径如第一行；自定义路径时 apply 也必须传相同参数。默认 dry-run 不创建目录、备份或 manifest。仅扫描源根下一层项目目录的直属 JSONL，并继续读取 record 明确引用的 child；仅 `customType: subagents:record` 的 `data.sessionFile` 能认定子会话，不按名称或 `parentSession` 猜测。普通 fork 留在原处。全部扫描文件的所有分支 record 引用和 session header 的 `parentSession` 都会结构化更新，session/entry ID 不变。相对 record 路径按 header.cwd 解析，parentSession 按文件目录解析。源根外引用及缺失 child 保留原引用，不读取或迁移，并在 JSON 输出的 `skipped` 列表中逐条报告 `outside-source-root` 或 `missing-child` 原因；它们不会进入迁移映射。符号链接、损坏 JSONL 和目的碰撞均拒绝；未被扫描的外部引用不处理。
-
-迁移保留源相对路径，在目的根下 `.migration-*` 保存原始字节备份和包含 old/new SHA-256 的 manifest。写入前重新扫描核对全部内容及扫描集合；文件通过同目录临时文件 rename 替换，失败尽力回滚。回滚先验证所有备份和当前内容哈希，遇到后来改变的内容拒绝覆盖；备份保留供人工恢复。空目录可能保留。此工具没有写入进程锁，不保证并发安全，也不保证断电/强制终止时整批原子性；必须离线使用。manifest 是本机可信恢复文件，请勿使用来源不明的 manifest。
-
 ## 配置
 
 所有功能开关集中在 `config.ts`：
@@ -209,7 +187,6 @@ export const features = {
 | --- | --- | --- |
 | `diffs.sideBySide` | `false` | 开启双栏 diff；终端宽度不足时回退上下排列。 |
 | `compact.showExpandedArgs` | `false` | 展开工具时显示原始参数，便于调试。 |
-| `compact.webPreviewLines` | `4` | 网页工具的折叠预览行数。 |
 | `pasteImage.shortcut` | `alt+v` | 图片粘贴快捷键。 |
 | `pasteImage.maxEdge` | `2000` | 图片最长边像素数。 |
 | `pasteImage.osc5522.enabled` | `true` | 终端支持时通过 OSC 5522 读取剪贴板；`pasteEvents` 控制是否接管终端粘贴键。 |
@@ -234,16 +211,16 @@ export const features = {
 
 ## 项目开发
 
-根目录的 `index.ts` 是兼容组合入口，`entries/` 提供三个独立入口，`entries/shared/` 通过共享事件总线协调注册并在关闭时清理；`config.ts` 是统一配置入口。源码按职责划分：
+根目录的 `index.ts` 是兼容组合入口，`entries/` 提供四个独立入口，`entries/shared/` 通过共享事件总线协调注册并在关闭时清理；`config.ts` 是统一配置入口。源码按职责划分：
 
 | 目录 | 职责 | 扩展方式 |
 | --- | --- | --- |
-| `src/sessions` | 会话搜索、标题生成、只读快照与子会话识别 | 通过 interface 入口注册 |
+| `src/sessions` | 会话搜索、标题生成与只读快照 | 通过 interface 入口注册 |
 | `src/ui` | 状态栏、用户消息、运行状态；`editor.ts` 统一组装输入框 | 输入框功能以“底座”或“装饰器”加入 `EditorPipeline`，不直接调用 `setEditorComponent` |
-| `src/tools` | 紧凑工具输出：`catalog.ts` 记录工具名，`presenters/` 按工具类别生成摘要，`status` / `layout` / `body` 负责表头与正文 | 新工具类别新增一个 presenter，并登记到 `presenters/index.ts` |
+| `src/tools` | 紧凑工具输出：`catalog.ts` 列出 Pi 内置工具，`presenters/` 只为内置工具生成摘要，`status` / `layout` / `body` 负责表头与正文 | 只为 Pi 内置工具和本插件自己的工具加 presenter；其他插件的工具不按名称特殊处理 |
 | `src/rendering` | Shiki 高亮、`diff/`（行模型与上下 / 双栏视图） | 视图只消费 `diff/model.ts` 的行模型 |
 | `src/clipboard` | 剪贴板进程、图片附件、占位删除 | 占位格式集中在 `image-token.ts` |
-| `src/ssh` | SSH 注册入口及按执行后端捕获的写入快照 | SSH 实现及许可证位于 `vendor/pi-ssh-remote` |
+| `src/ssh` | SSH 注册入口及写入快照 | SSH 实现及许可证位于 `vendor/pi-ssh-remote` |
 | `src/host` | 定位 Pi 安装目录，供测试加载宿主 SDK | 非默认安装设置 `SYDNEY_KIT_PI_ROOT` |
 | `archive/host-patches` | 已归档的宿主补丁、代码块渲染器及其测试和文档 | 不被入口加载，`npm test` 不运行 |
 
@@ -268,7 +245,7 @@ npm run package
 
 ## SSH 远程工作区
 
-默认启用 `features.ssh`。使用 `/remote ssh user@host` 连接、`/remote cd /srv/project` 切换远端目录、`/remote disconnect` 返回本地；`features.diff` 控制写入差异。四个标准工具及 user_bash 自动路由；Agent/工作流子代理使用对应适配。不要同时安装上游扩展。认证、主机密钥与依赖说明见 [SSH 使用指南](docs/SSH.md)。已通过 `raspi` 的真实连接、远端命令、文件读取和断开验证。Agent/工作流适配范围见 [SSH 使用指南](docs/SSH.md)。
+默认启用 `features.ssh`。使用 `/remote ssh user@host` 连接、`/remote cd /srv/project` 切换远端目录、`/remote disconnect` 返回本地；`features.diff` 控制写入差异。四个标准工具及 user_bash 自动路由。不要同时安装上游扩展。认证、主机密钥与依赖说明见 [SSH 使用指南](docs/SSH.md)。已通过 `raspi` 的真实连接、远端命令、文件读取和断开验证。
 
 ## 公式渲染迁移
 

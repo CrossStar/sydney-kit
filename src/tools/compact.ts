@@ -6,7 +6,7 @@ import { collapsedBody, expandedBody } from './body';
 import { headerLine, lineWriter } from './layout';
 import { present } from './presenters';
 import { ToolRenderCache } from './render-cache';
-import { ResultNames } from './result-names';
+import { BUILTIN_TOOLS } from './catalog';
 import { toolStatus } from './status';
 import { renderShellCommand } from './shell-command';
 import { renderWrite } from './write-presenter';
@@ -14,10 +14,14 @@ import { summary, textOutput } from './utils';
 import type { CompactStyle } from './compact-style';
 
 export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) {
-  const names = new ResultNames();
-  for (const event of ['session_start', 'session_switch', 'session_tree', 'session_shutdown'] as const) pi.on(event, () => names.clear());
+  // Tools of other extensions that ship their own renderer keep it: sydney-kit only fills in where none exists.
+  const foreign = new Set<string>();
+  style?.setOwnership((name, args) => !foreign.has(name) && !(name === 'remote' && args?.action !== 'exec'));
   pi.registerToolRenderer((name, next) => {
-    const downstream = name === 'remote' ? next() : undefined;
+    // next() is the tool's own definition (or a later resolver's). Pi built-ins are restyled on purpose.
+    const downstream = BUILTIN_TOOLS.has(name) ? undefined : next();
+    if (downstream?.renderCall && name !== 'remote') { if (!foreign.has(name)) { foreign.add(name); style?.regroup(); } return downstream; }
+    if (foreign.delete(name)) style?.regroup();
     return ({
     renderShell: 'self',
     renderCall(args, theme, context) {
@@ -49,8 +53,7 @@ export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) 
           }
           // Theme is a live proxy in Pi; its resolved colors identify the actual palette.
           const palette = theme.colors ?? theme;
-          const knownName = names.describe(name, state.args);
-          const layoutKey = [width, palette, cfg.showExpandedArgs, state.diffRevision, state.argsSignature, state.resultSignature, ctx.expanded, ctx.executionStarted, ctx.argsComplete, ctx.isPartial, ctx.isError, ctx.durationMs, ctx.cwd, knownName];
+          const layoutKey = [width, palette, cfg.showExpandedArgs, state.diffRevision, state.argsSignature, state.resultSignature, ctx.expanded, ctx.executionStarted, ctx.argsComplete, ctx.isPartial, ctx.isError, ctx.durationMs, ctx.cwd];
           return cache.get('layout', layoutKey, () => {
             const { args, result } = state;
             const output: string = cache.get('text', [state.resultSignature], () => textOutput(result));
@@ -76,7 +79,7 @@ export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) 
 
             if (name === 'write' && (!result || typeof args.content === 'string')) return renderWrite(theme, width, args, result, ctx, output, rich);
             const status = toolStatus({ name, args, result, output, presentation, changes, failed, expanded: ctx.expanded, isPartial: ctx.isPartial, durationMs: ctx.durationMs });
-            const lines = [headerLine(theme, width, short, knownName ?? defaultDescription, status)];
+            const lines = [headerLine(theme, width, short, defaultDescription, status)];
             const body = { name, args, argsSignature: state.argsSignature, result, output, failed, presentation, rich, hostDiff, hostChanges, cache, palette };
             (ctx.expanded ? expandedBody : collapsedBody)(lineWriter(lines, theme, width), body);
             return lines;
@@ -94,7 +97,6 @@ export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) 
     renderResult(result, options, _theme, context) {
       if (name === 'remote' && !context.state.shellSelected) return downstream!.renderResult!(result, options, _theme, context);
       if (result.details?.sydneyShell) context.state.shellMetadata = result.details.sydneyShell;
-      if (!options.isPartial) names.remember(name, context.state.args ?? context.args ?? {}, result);
       context.state.result = result;
       // Snapshot at update time, not on scroll. Also catches in-place streaming mutations.
       context.state.resultSignature = JSON.stringify(result);

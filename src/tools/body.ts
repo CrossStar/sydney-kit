@@ -50,7 +50,7 @@ export function collapsedBody(add: AddLine, b: BodyInput) {
   } else if (b.rich) {
     for (const line of b.rich.lines) add(line, undefined, false, true);
   } else if (p && b.result) {
-    const limit = p.limit ?? cfg.webPreviewLines;
+    const limit = p.limit ?? cfg.filePreviewLines;
     for (const line of p.previews.slice(0, limit)) add(line);
     if (p.previews.length > limit) add(`… 还有 ${p.previews.length - limit} 条，展开查看`, 'dim');
   } else if (b.name === 'edit' && b.hostDiff) {
