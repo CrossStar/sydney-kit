@@ -5,10 +5,10 @@ import { hostImport, projectRoot } from './helpers/paths.mjs';
 const { createJiti } = await hostImport('pi-coding-agent/dist/core/extensions/jiti-loader.js');
 const { createEventBus } = await hostImport('pi-coding-agent/dist/core/event-bus.js');
 const jiti = createJiti(import.meta.url);
-const { claim, isInstalled, deferLocalSnapshot } = await jiti.import(path.join(projectRoot, 'entries/shared/registration.ts'));
+const { claim, isInstalled } = await jiti.import(path.join(projectRoot, 'entries/shared/registration.ts'));
 const manifest = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json')));
-assert.deepEqual(manifest.pi.extensions, ['interface', 'tool-view', 'ssh-workspace', 'models'].map(n => `./entries/${n}.ts`));
-for (const order of [['tool-view'], ['tool-view', 'ssh-workspace'], ['ssh-workspace', 'tool-view']]) {
+assert.deepEqual(manifest.pi.extensions, ['interface', 'tool-view', 'models'].map(n => `./entries/${n}.ts`));
+for (const order of [['tool-view'], ['interface', 'tool-view'], ['tool-view', 'interface']]) {
   const bus = createEventBus();
   // Deliberately distinct API and event facade objects sharing the real host bus.
   const make = () => {
@@ -17,18 +17,13 @@ for (const order of [['tool-view'], ['tool-view', 'ssh-workspace'], ['ssh-worksp
   };
   for (let reload = 0; reload < 2; reload++) {
     const apis = order.map(make);
-    let snapshots = 0;
     order.forEach((name, i) => {
       assert.equal(claim(apis[i], name), true);
       assert.equal(claim(apis[i], name), false);
       assert.equal(claim(make(), name), false, 'deduplicate across APIs');
-      if (name === 'tool-view') deferLocalSnapshot(apis[i], () => snapshots++);
     });
-    apis.forEach(pi => pi.fire('session_start'));
-    apis.forEach(pi => pi.fire('session_start'));
-    assert.equal(snapshots, order.includes('ssh-workspace') ? 0 : 1);
     apis.forEach(pi => pi.fire('session_shutdown'));
-    assert.equal(isInstalled(make(), 'ssh-workspace'), false);
+    assert.equal(isInstalled(make(), 'interface'), false);
     assert.equal(isInstalled(make(), 'tool-view'), false);
   }
 }

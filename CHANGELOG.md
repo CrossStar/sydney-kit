@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 移除 SSH 远程工作区（`/remote`、`entries/ssh-workspace.ts`、`vendor/pi-ssh-remote`、`src/ssh`、`docs/SSH.md`），由独立插件 [pi-ssh](https://github.com/CrossStar/pi-ssh) 接替。同时移除本地 `write` 差异快照（`src/tools/write-snapshot.ts`），sydney-kit 不再替换任何工具的执行；`write`/`edit` 差异只来自宿主约定的 `details.patch`。移除配置 `features.ssh`、`diffs.maxSnapshotBytes` 与依赖 `ssh2`、`ssh-config`。
 - 解耦：sydney-kit 不再实现或调用其他插件的接口（新增 `AGENTS.md` 记录该原则）。
   - 移除 SSH 子代理执行后端（pi-subagents 的 `subagents:execution-backend:v1`）；`/remote` 下启动的子代理不再在远端执行。
   - `/sessions` 不再读取 `subagents:record` 识别和隐藏子会话，列表只来自 Pi 自己的会话目录；移除子会话离线迁移与修复脚本。

@@ -16,18 +16,17 @@ import type { CompactStyle } from './compact-style';
 export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) {
   // Tools of other extensions that ship their own renderer keep it: sydney-kit only fills in where none exists.
   const foreign = new Set<string>();
-  style?.setOwnership((name, args) => !foreign.has(name) && !(name === 'remote' && args?.action !== 'exec'));
+  style?.setOwnership((name) => !foreign.has(name));
   pi.registerToolRenderer((name, next) => {
     // next() is the tool's own definition (or a later resolver's). Pi built-ins are restyled on purpose.
     const downstream = BUILTIN_TOOLS.has(name) ? undefined : next();
-    if (downstream?.renderCall && name !== 'remote') { if (!foreign.has(name)) { foreign.add(name); style?.regroup(); } return downstream; }
+    if (downstream?.renderCall) { if (!foreign.has(name)) { foreign.add(name); style?.regroup(); } return downstream; }
     if (foreign.delete(name)) style?.regroup();
     return ({
     renderShell: 'self',
     renderCall(args, theme, context) {
       const state = context.state;
-      state.shellSelected = name === 'bash' || name === 'powershell' || (name === 'remote' && args.action === 'exec');
-      if (name === 'remote' && !state.shellSelected) return downstream!.renderCall!(args, theme, context);
+      state.shellSelected = name === 'bash' || name === 'powershell';
       state.args = args;
       state.argsSignature = JSON.stringify(args);
       const cache: ToolRenderCache = state.renderCache ??= new ToolRenderCache();
@@ -42,14 +41,12 @@ export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) 
           const ctx: ToolRenderContext = state.context;
           if (state.shellSelected) {
             // Args/results are snapshotted by the update callbacks, never by scrolling.
-            // Retained execution metadata can outlive a partial result that supplied it.
-            const m = state.result?.details?.sydneyShell ?? state.shellMetadata;
             const shellKey = [width, theme.colors ?? theme, process.env.NO_COLOR,
               cfg.nameWidth, cfg.indent, cfg.ellipsis, cfg.errorLines, cfg.showExpandedArgs,
-              state.argsSignature, state.resultSignature, m?.command, m?.cwd, m?.host, m?.exitCode,
+              state.argsSignature, state.resultSignature,
               ctx.expanded, ctx.executionStarted, ctx.isPartial, ctx.isError, ctx.durationMs, ctx.cwd];
             return cache.get('layout', shellKey, () =>
-              renderShellCommand(theme, width, state.args, state.result, ctx, state.shellMetadata)).slice();
+              renderShellCommand(theme, width, state.args, state.result, ctx)).slice();
           }
           // Theme is a live proxy in Pi; its resolved colors identify the actual palette.
           const palette = theme.colors ?? theme;
@@ -65,7 +62,7 @@ export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) 
 
             const hostDiff: string = typeof details?.diff === 'string' ? details.diff : typeof details?.patch === 'string' ? details.patch : '';
             const hostChanges = hostDiff.split('\n').filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---)/.test(l));
-            const patch = details?.sydneyDiffPatch ?? details?.patch;
+            const patch = details?.patch;
             const rich = features.diff && (name === 'edit' || name === 'write') && typeof patch === 'string'
               ? enhancedDiff(patch, String(args.path ?? ''), theme, {
                 expanded: ctx.expanded, previewLines: cfg.editPreviewLines, onReady: state.diffReady,
@@ -95,8 +92,6 @@ export default function registerCompact(pi: ExtensionAPI, style?: CompactStyle) 
       };
     },
     renderResult(result, options, _theme, context) {
-      if (name === 'remote' && !context.state.shellSelected) return downstream!.renderResult!(result, options, _theme, context);
-      if (result.details?.sydneyShell) context.state.shellMetadata = result.details.sydneyShell;
       context.state.result = result;
       // Snapshot at update time, not on scroll. Also catches in-place streaming mutations.
       context.state.resultSignature = JSON.stringify(result);

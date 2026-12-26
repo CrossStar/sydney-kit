@@ -11,7 +11,7 @@ const jiti=createJiti(import.meta.url,{alias:{'typebox':hostPath('../typebox/bui
 const {default:entry}=await jiti.import(root+'/index.ts');
 const {features}=await jiti.import(root+'/config.ts');
 
-features.sessions=false;features.ssh=false;features.userMessage=false;features.appearance=false;features.diff=false;features.pasteImage=false;features.models=false;features.compactStyle=false;
+features.sessions=false;features.userMessage=false;features.appearance=false;features.diff=false;features.pasteImage=false;features.models=false;features.compactStyle=false;
 const {initTheme}=await hostImport('pi-coding-agent/dist/index.js');initTheme('dark');
 const theme={fg:(_,s)=>s};
 let resolver;
@@ -51,14 +51,16 @@ for(const name of ['bash','read','edit','write','grep','unknown_mcp'])for(const 
 }
 const {renderWrite}=await jiti.import(root+'/src/tools/write-presenter.ts');
 const writeText=(content,details,ctx={})=>renderWrite(theme,100,{path:'/tmp/a.ts',content},{details},{cwd:'/tmp',...ctx},'',undefined).join('\n');
-assert.match(writeText('',{sydneyNewFile:true}),/created · empty/);
-assert.equal(writeText('',{sydneyNewFile:true}).split('\n').length,1);
-assert.doesNotMatch(writeText('',{sydneyNewFile:true}),/[▸▾]/);
-assert.match(writeText('x',{sydneyWrite:{outcome:'unverified'}},{isError:true}),/^!.*unverified/);
-assert.match(writeText('x',{sydneyWrite:{outcome:'unverified'}},{isError:true}),/Read the file to confirm/);
-assert.doesNotMatch(writeText('x',{sydneyWrite:{eofOnly:true}}),/[▸▾]/);
-assert.doesNotMatch(writeText('x',{sydneyWrite:{unchanged:true}}),/[▸▾]/);
-assert.match(writeText('x',{sydneyWrite:{eofOnly:true}}),/Removed final newline/);
+assert.match(writeText('',undefined),/written · empty/);
+assert.equal(writeText('',undefined).split('\n').length,1);
+assert.doesNotMatch(writeText('',undefined),/[▸▾]/);
+// Built-in write returns no details: show the content, never claim a diff was unavailable.
+assert.match(writeText('a\nb\n',undefined),/written · 2 lines/);
+assert.doesNotMatch(writeText('a\nb\n',undefined),/Diff unavailable/);
+// Host convention: an empty patch means the content did not change.
+assert.match(writeText('x',{patch:''}),/unchanged/);
+assert.doesNotMatch(writeText('x',{patch:''}),/[▸▾]/);
+assert.match(writeText('x',undefined,{isError:true}),/failed/);
 assert.match(writeText('x',{}, {isPartial:true,executionStarted:true}),/writing/);
 assert.match(writeText(Array.from({length:20},(_,i)=>`line${i}`).join('\n'),{}, {isPartial:true}),/earlier lines/);
 assert.match(writeText(Array.from({length:20},(_,i)=>`line${i}`).join('\n'),{}, {expanded:true}),/line19/);

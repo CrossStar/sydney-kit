@@ -19,8 +19,8 @@ type Slot = { type: 'break' } | { type: 'assistant'; message: any };
 export type Member = { render(width: number): string[]; failed(): boolean; name: string; args: any };
 
 export type Owns = (name: string, args: any) => boolean;
-/** Default: tools drawn by sydney-kit's compact renderer; remote management actions use their own renderer. */
-export const ownsTool: Owns = (name, args) => !(name === 'remote' && args?.action !== 'exec');
+/** Default: every tool is drawn by sydney-kit's compact renderer; compact.ts narrows this to tools without their own renderer. */
+export const ownsTool: Owns = () => true;
 
 const visible = (b: any) => (b?.type === 'text' && !!b.text?.trim()) || (b?.type === 'thinking' && !!b.thinking?.trim());
 
@@ -48,7 +48,7 @@ const signature = (message: any, ownsTool: Owns) => (Array.isArray(message?.cont
 
 const kind = (name: string): string => {
   const base = toolBase(name);
-  if (base === 'bash' || base === 'powershell' || name === 'remote') return '条命令';
+  if (base === 'bash' || base === 'powershell' ) return '条命令';
   if (base === 'read') return '次读取';
   if (['edit', 'write', 'apply_patch'].includes(base)) return '次编辑';
   if (['grep', 'find', 'ls'].includes(base)) return '次搜索';

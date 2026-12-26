@@ -10,7 +10,6 @@
 
 | 功能 | 使用体验 |
 | --- | --- |
-| SSH 远程工作区 | 通过 `/remote` 连接服务器，read / write / edit / bash 和 `!` 命令在远端执行，保留文件差异预览。 |
 | 紧凑工具输出 | 用状态图标、工具名和摘要展示调用结果，展开后查看完整输出。 |
 | 文件差异预览 | edit / write 显示行号和单词级改动，默认上下排列，也可切换双栏。 |
 | 输入框与运行状态 | 圆角边框、`❯` 提示符，以及跟随实际事件变化的工作状态。 |
@@ -66,7 +65,7 @@ git clone https://github.com/CrossStar/sydney-kit.git
 
 ```text
 ~/.pi/agent/extensions/sydney-kit/
-├── entries/                   # interface / tool-view / ssh-workspace
+├── entries/                   # interface / tool-view / models
 ├── index.ts                   # 旧组合入口
 ├── config.ts
 ├── package.json
@@ -101,13 +100,12 @@ npm ci --legacy-peer-deps
 /reload
 ```
 
-Git 和手动目录安装均通过 `package.json` 默认加载四个入口（不再加载旧 `index.ts`）：
+Git 和手动目录安装均通过 `package.json` 默认加载三个入口（不再加载旧 `index.ts`）：
 
 | 入口 | 所属功能 |
 | --- | --- |
 | `entries/interface.ts` | 默认主题、状态栏、用户消息、EditorPipeline、图片粘贴与会话管理 |
-| `entries/tool-view.ts` | 工具渲染与本地 write 差异快照 |
-| `entries/ssh-workspace.ts` | SSH 连接、远端工具路由与远端写入快照 |
+| `entries/tool-view.ts` | 工具渲染与文件差异预览 |
 | `entries/models.ts` | `/provider` 中转管理与 `Alt+M` 模型快速切换 |
 
 通过 `pi config` 可以分别筛选入口；也可以在 settings.json 的 package 配置中设置 `extensions` 白名单，例如：
@@ -116,7 +114,7 @@ Git 和手动目录安装均通过 `package.json` 默认加载四个入口（不
 {"packages": [{"source": "git:github.com/CrossStar/sydney-kit", "extensions": ["entries/tool-view.ts"]}]}
 ```
 
-临时测试单入口可用 `pi -e ./entries/tool-view.ts`。旧 `index.ts` 仍可作为组合入口显式加载，但不要再单独安装旧副本。各入口保留 `features` 开关；未加载 SSH 入口时，即使 `features.ssh` 为 true，tool-view 仍使用本地快照。组合加载时 SSH 拥有写入工具，加载顺序不影响路由。
+临时测试单入口可用 `pi -e ./entries/tool-view.ts`。旧 `index.ts` 仍可作为组合入口显式加载，但不要再单独安装旧副本。各入口保留 `features` 开关。
 
 ## 日常使用
 
@@ -146,7 +144,7 @@ Git 和手动目录安装均通过 `package.json` 默认加载四个入口（不
 - 思考块压成一行 `○ Thought (思考内容开头…)`，宽度不够时截断。
 - 按 `Ctrl+O` 展开工具输出时，恢复逐个工具的完整显示。
 
-实现只使用 Pi 的公开扩展接口：组内只有最新的工具负责绘制整组，其他工具返回空内容，Pi 因此不再为它们留空行。受此限制，思考块和工具组之间、两组工具之间仍各有一个空行；Pi 不提供每段思考的耗时，所以不显示「for 1m 5s」。可见的回复正文、用户消息和 sydney-kit 以外的工具渲染器（例如 `/remote` 的管理操作）会把工具分成不同的组。
+实现只使用 Pi 的公开扩展接口：组内只有最新的工具负责绘制整组，其他工具返回空内容，Pi 因此不再为它们留空行。受此限制，思考块和工具组之间、两组工具之间仍各有一个空行；Pi 不提供每段思考的耗时，所以不显示「for 1m 5s」。可见的回复正文、用户消息和 sydney-kit 以外的工具渲染器会把工具分成不同的组。
 
 
 `entries/models.ts` 默认启用 `features.models`，只修改 Pi 原生的 `~/.pi/agent/models.json`。每次写入前自动备份到 `~/.pi/agent/sydney-kit/backups/`（保留最近 `models.keepBackups` 份），只改动目标中转，其他字段原样保留。
@@ -169,7 +167,6 @@ API Key 与 `/login` 一样写入 `~/.pi/agent/auth.json`（明文、权限 600�
 ```ts
 export const features = {
   sessions: true,       // 会话搜索、自动命名和重命名
-  ssh: true,            // SSH 连接和远程工具路由
   footer: true,          // 状态栏
   compact: true,         // 紧凑工具输出
   userMessage: true,     // 用户消息分隔线
@@ -211,7 +208,7 @@ export const features = {
 
 ## 项目开发
 
-根目录的 `index.ts` 是兼容组合入口，`entries/` 提供四个独立入口，`entries/shared/` 通过共享事件总线协调注册并在关闭时清理；`config.ts` 是统一配置入口。源码按职责划分：
+根目录的 `index.ts` 是兼容组合入口，`entries/` 提供三个独立入口，`entries/shared/` 通过共享事件总线协调注册并在关闭时清理；`config.ts` 是统一配置入口。源码按职责划分：
 
 | 目录 | 职责 | 扩展方式 |
 | --- | --- | --- |
@@ -220,7 +217,6 @@ export const features = {
 | `src/tools` | 紧凑工具输出：`catalog.ts` 列出 Pi 内置工具，`presenters/` 只为内置工具生成摘要，`status` / `layout` / `body` 负责表头与正文 | 只为 Pi 内置工具和本插件自己的工具加 presenter；其他插件的工具不按名称特殊处理 |
 | `src/rendering` | Shiki 高亮、`diff/`（行模型与上下 / 双栏视图） | 视图只消费 `diff/model.ts` 的行模型 |
 | `src/clipboard` | 剪贴板进程、图片附件、占位删除 | 占位格式集中在 `image-token.ts` |
-| `src/ssh` | SSH 注册入口及写入快照 | SSH 实现及许可证位于 `vendor/pi-ssh-remote` |
 | `src/host` | 定位 Pi 安装目录，供测试加载宿主 SDK | 非默认安装设置 `SYDNEY_KIT_PI_ROOT` |
 | `archive/host-patches` | 已归档的宿主补丁、代码块渲染器及其测试和文档 | 不被入口加载，`npm test` 不运行 |
 
@@ -243,9 +239,9 @@ npm run package
 
 使用其他会替换输入框、工具渲染器或状态栏的扩展时，可能需要关闭重叠功能。终端图片是否正常显示，还取决于终端支持的图片协议和 Pi 的对应设置。
 
-## SSH 远程工作区
+## SSH 远程工作
 
-默认启用 `features.ssh`。使用 `/remote ssh user@host` 连接、`/remote cd /srv/project` 切换远端目录、`/remote disconnect` 返回本地；`features.diff` 控制写入差异。四个标准工具及 user_bash 自动路由。不要同时安装上游扩展。认证、主机密钥与依赖说明见 [SSH 使用指南](docs/SSH.md)。已通过 `raspi` 的真实连接、远端命令、文件读取和断开验证。
+SSH 远程工作已移出 sydney-kit，改为独立插件 [pi-ssh](https://github.com/CrossStar/pi-ssh)（`/ssh <主机>`）。sydney-kit 只负责显示：工具卡片照常渲染 pi-ssh 的结果；`write` 的差异预览只在工具按 Pi 约定返回 `details.patch` 时出现（pi-ssh 会返回，Pi 内置的本地 `write` 不返回，此时显示写入内容）。
 
 ## 公式渲染迁移
 

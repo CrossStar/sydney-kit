@@ -28,15 +28,3 @@ export function claim(pi: ExtensionAPI, name: string): boolean {
   });
   return true;
 }
-
-export function deferLocalSnapshot(pi: ExtensionAPI, register: () => void): void {
-  let registered = false;
-  // Every factory has completed before session_start. Do not infer entry presence
-  // from features.ssh: that flag may be enabled with only tool-view selected.
-  pi.on('session_start', () => {
-    if (!registered && !isInstalled(pi, 'ssh-workspace')) {
-      register();
-      registered = true;
-    }
-  });
-}

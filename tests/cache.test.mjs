@@ -7,25 +7,6 @@ const {visibleWidth}=await hostImport('pi-tui/dist/index.js');
 const jiti=createJiti(import.meta.url,{alias:{'@earendil-works/pi-coding-agent':hostPath('pi-coding-agent/dist/index.js'),'@earendil-works/pi-tui':hostPath('pi-tui/dist/index.js')}});
 const {default:install}=await jiti.import(projectRoot+'/src/tools/compact.ts');
 initTheme('dark');let resolver;install({on(){},registerToolRenderer:f=>resolver=f});
-const remoteRenderer = { renderCall: () => 'management', renderResult: () => 'result' };
-const remote = resolver('remote', () => remoteRenderer);
-const remoteCtx = {state:{}};
-assert.equal(remote.renderCall({action:'status'},theme,remoteCtx),'management');
-assert.equal(remote.renderResult({}, {},theme,remoteCtx),'result');
-const shellCtx = {state:{},cwd:'/local',executionStarted:true,expanded:false,isPartial:true};
-const shellArgs = {action:'exec',remoteCommand:'nvidia-smi --query-gpu=name --format=csv'};
-const shell = remote.renderCall(shellArgs,theme,shellCtx);
-assert.ok(!shell.render(80).join('\n').includes('raspi'));
-const binding = Object.freeze({host:'raspi',cwd:'/override',command:shellArgs.remoteCommand});
-remote.renderResult({content:[],details:{sydneyShell:binding}},{isPartial:true,expanded:false},theme,shellCtx);
-assert.ok(shell.render(80)[0].includes('raspi'));
-remote.renderResult({content:[{type:'text',text:'failure'}],details:{}},{isPartial:false,expanded:true},theme,{...shellCtx,isError:true});
-const shellText=shell.render(80).join('\n');
-assert.ok(shellText.includes('raspi:/override'));
-assert.ok(shellText.includes('failed'));
-assert.ok(!shellText.includes('exit 0'));
-assert.ok(shellText.includes('nvidia-smi'));
-for (const width of [1,20,48,80]) assert.ok(shell.render(width).every(line=>visibleWidth(line)<=width));
 const {renderShellCommand}=await jiti.import(projectRoot+'/src/tools/shell-command.ts');
 const multiline=renderShellCommand(theme,100,{command:'"/usr/bin/python" app.py\nuname -a'},{isError:true,content:[]},{expanded:true,cwd:'/tmp'}).join('\n');
 assert.ok(multiline.includes('✗'));
@@ -52,9 +33,9 @@ ctx.isError=true;result.content[0].text='read failed';update();assert.ok(c.rende
 c.render(80);const before=calls;c.invalidate();c.render(80);assert.ok(calls>before);
 // Shell cache: compare every miss against the uncached renderer, including streaming mutations.
 const {compact:cfg}=await jiti.import(projectRoot+'/config.ts');
-for(const name of ['bash','powershell','remote']) {
-  const renderer=resolver(name,()=>remoteRenderer);
-  const args={command:'printf 中文',remoteCommand:'printf 中文',action:'exec',displayLines:5};
+for(const name of ['bash','powershell']) {
+  const renderer=resolver(name,()=>undefined);
+  const args={command:'printf 中文',displayLines:5};
   const ctx={state:{},cwd:'/tmp',expanded:false,isPartial:false,executionStarted:true,durationMs:100};
   const result={content:[{type:'text',text:'中文 é 🙂 output\n'.repeat(2000)}],details:{exitCode:0}};
   let component=renderer.renderCall(args,measured,ctx);
@@ -62,7 +43,7 @@ for(const name of ['bash','powershell','remote']) {
   update();
   const check=(width=80)=>{
     const actual=component.render(width);
-    assert.deepEqual(actual,renderShellCommand(theme,width,args,result,ctx.state.context,ctx.state.shellMetadata));
+    assert.deepEqual(actual,renderShellCommand(theme,width,args,result,ctx.state.context));
     const n=calls;actual[0]='CORRUPTED';component.render(width);assert.equal(calls,n,`${name}: repeated render must skip styling`);
   };
   check();
@@ -70,11 +51,9 @@ for(const name of ['bash','powershell','remote']) {
   const n=calls;component.render(80);assert.equal(calls,n,'recreated callbacks retain cache');
   const miss=(change,width=80)=>{change();const before=calls;check(width);assert.ok(calls>before,`${name}: invalidation`);};
   for(const [key,value] of Object.entries({expanded:true,isPartial:true,isError:true,durationMs:2500,cwd:'/changed',executionStarted:false})) miss(()=>{ctx[key]=value;update();});
-  miss(()=>{args.command=args.remoteCommand='uname -a';component=renderer.renderCall(args,measured,ctx);update();});
+  miss(()=>{args.command='uname -a';component=renderer.renderCall(args,measured,ctx);update();});
   miss(()=>{result.content[0].text='new stream 中文';update();});
-  for(const [key,value] of Object.entries({exitCode:2,stderr:'failure stderr',displayLines:2,sydneyShell:{command:'hostname',host:'moon',cwd:'/remote',exitCode:3}})) miss(()=>{result.details[key]=value;update();});
-  miss(()=>{delete result.details.sydneyShell;update();});
-  for(const key of ['command','host','cwd','exitCode']) miss(()=>{ctx.state.shellMetadata[key]=key==='exitCode'?7:'changed';});
+  for(const [key,value] of Object.entries({exitCode:2,stderr:'failure stderr',displayLines:2})) miss(()=>{result.details[key]=value;update();});
   for(const [key,value] of Object.entries({nameWidth:12,indent:'    ',ellipsis:'~',errorLines:1,showExpandedArgs:!cfg.showExpandedArgs})) {
     const old=cfg[key];if(Object.is(old,value))continue;miss(()=>{cfg[key]=value;});cfg[key]=old;check();
   }
@@ -84,5 +63,5 @@ for(const name of ['bash','powershell','remote']) {
   if(old===undefined)delete process.env.NO_COLOR;else process.env.NO_COLOR=old;
   check();miss(()=>component.invalidate());assert.deepEqual(component.render(0),[]);
 }
-console.log('PASS: shell cache hits, update invalidation, metadata fallback, configuration, theme, width and array isolation.');
+console.log('PASS: shell cache hits, update invalidation, configuration, theme, width and array isolation.');
 console.log('PASS: layout hit, recreated callbacks, copy isolation, in-place stream update, expand/collapse, width, live theme, args, errors and invalidation.');

@@ -76,4 +76,12 @@
 - 移除：SSH 子代理执行后端（child-binding/child-tools、childProvider）、`/sessions` 的子会话识别（subagents:record）、子会话迁移/修复脚本、scripts/test-integrations.mjs、integrations/subagents、其他插件工具的 presenter（web/background/interactive）与 result-names。
 - 改动：compact 渲染器只对 Pi 内置工具强制使用自己的样式；其他工具若自带渲染器则保留（resolver 返回 next()），并通知紧凑样式重新分组。
 - 新增 AGENTS.md 写明原则。npm test 16 个脚本全部通过。
-- 后续“断网不丢的远端 bash”只能在 sydney-kit 内自行实现（setsid + 输出落盘 + systemd-run 内存上限），不借用 pi-always-on。
+- 后续“断网不丢的远端 bash”不放进 sydney-kit，也不借用 pi-always-on：单独做成 pi-ssh 插件（独立仓库 `~/Workspace/Projects/pi-ssh`，设计见其 docs/DESIGN.md）。
+
+## 移除 SSH 功能（由 pi-ssh 接替）
+
+- pi-ssh 已发布（github.com/CrossStar/pi-ssh），sydney-kit 不再替换任何工具的执行，只做显示。
+- 删除：`vendor/pi-ssh-remote/`、`src/ssh/`、`entries/ssh-workspace.ts`、`src/tools/write-snapshot.ts`、`deferLocalSnapshot`、`docs/SSH.md`、`scripts/preview-remote-exec.mjs`、`tests/ssh.test.mjs`；依赖 `ssh2`、`ssh-config`；配置 `features.ssh`、`diffs.maxSnapshotBytes`。
+- 显示层：去掉对 `remote` 工具名的特判，以及 `sydneyShell`/`sydneyWrite`/`sydneyDiffPatch`/`sydneyNewFile` 字段；write/edit 差异只读宿主约定的 `details.patch`。
+- 已接受的损失：只装 sydney-kit 时本地 `write` 不再显示修改前后对比（卡片显示"written · N 行"和内容预览）；命令卡片不再显示主机标签（主机在 pi-ssh 底栏显示）。
+- `scripts/preview-write.mjs` 中的 SSH 状态示例随之过时，仅供手动查看。

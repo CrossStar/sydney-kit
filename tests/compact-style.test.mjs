@@ -27,9 +27,9 @@ try {
   const groups = computeGroups([
     a(call('1'), call('2')), a({ type: 'thinking', thinking: '  ' }, call('3')),             // empty thinking does not split
     a({ type: 'text', text: 'note' }, call('4')),                                            // text splits
-    a(call('5'), call('r', 'remote', { action: 'status' }), call('6')),                      // foreign renderer splits
+    a(call('5'), call('r', 'foreign_tool'), call('6')),                      // foreign renderer splits
     { type: 'break' }, a(call('7')),
-  ]);
+  ], (name) => name !== 'foreign_tool');
   assert.deepEqual(groups.get('1'), ['1', '2', '3']);
   assert.equal(groups.get('3'), groups.get('1'), 'members share one array');
   assert.deepEqual(groups.get('4'), ['4', '5']);

@@ -11,7 +11,7 @@ const config=await jiti.import(root+'/config.ts');const hl=await jiti.import(roo
 if(process.argv.includes('--failure')){config.highlighting.theme='sydney-theme-does-not-exist';assert.deepEqual(await hl.highlight('const x = 1;','ts'),['const x = 1;']);assert.equal(hl.highlightStats.initializations,1);console.log('PASS initialization failure -> plain text');process.exit(0);}
 const {default:entry}=await jiti.import(root+'/index.ts');
 if(process.argv.includes('--startup')){const on=process.argv.includes('--on');config.features.diff=on;await entry({events:createEventBus(),on(){},registerToolRenderer(){},registerTool(){},registerCommand(){},registerShortcut(){},registerMarkdownTransformer(){}});console.log(JSON.stringify({on,loadAndRegisterMs:performance.now()-start,shikiInitializations:hl.highlightStats.initializations}));process.exit(0);}
-initTheme('dark');const df=await jiti.import(root+'/src/rendering/diff/index.ts');const {default:writeSnapshot}=await jiti.import(root+'/src/tools/write-snapshot.ts');
+initTheme('dark');const df=await jiti.import(root+'/src/rendering/diff/index.ts');
 assert.equal(hl.highlightStats.initializations,0);
 const first=performance.now();await hl.highlight('const x: number = 1;','ts');console.log('firstHighlightMs',+(performance.now()-first).toFixed(2));
 for(const [lang,code] of [['ts','const value = 1;'],['python','def x():\n    return 1'],['powershell','Get-Process'],['json','{"hello":1}'],[undefined,'plain'],['ahk','MsgBox "Hello"'],['unsupported-language','raw'],['ts','const x = "'+'中'.repeat(500)+'";']]){
@@ -96,9 +96,7 @@ assert.ok(fullLong.includes('z'.repeat(5000)),'expanded view retains full long c
 let notices=0;const ready=()=>notices++;
 for(let n=0;n<12;n++)hl.highlightSync('const notificationTest = 99;','ts',ready);
 await hl.settleHighlights();assert.equal(notices,1,'same component subscribes only once');
-const temp=fs.mkdtempSync(path.join(os.tmpdir(),'sydney-write-diff-'));
-try{let tool;writeSnapshot({registerTool:t=>tool=t});const ctx={cwd:temp};let r=await tool.execute('one',{path:'new.ts',content:'const n=1;'},undefined,undefined,ctx);assert.ok(r.details.sydneyNewFile);assert.ok(r.details.sydneyDiffPatch);r=await tool.execute('two',{path:'new.ts',content:'const n=2;'},undefined,undefined,ctx);assert.ok(!r.details.sydneyNewFile);assert.equal(fs.readFileSync(path.join(temp,'new.ts'),'utf8'),'const n=2;');}finally{fs.rmSync(temp,{recursive:true,force:true});}
 await hl.settleHighlights();
-assert.equal(hl.highlightStats.initializations,1);console.log('PASS highlight languages and fallbacks, diff cases, no backgrounds, write delegation and shared single initialization');
+assert.equal(hl.highlightStats.initializations,1);console.log('PASS highlight languages and fallbacks, diff cases, no backgrounds and shared single initialization');
 console.log('activeResources',process.getActiveResourcesInfo());
 process.exit(0);

@@ -21,7 +21,6 @@
     "extensions": [
       "./entries/interface.ts",
       "./entries/tool-view.ts",
-      "./entries/ssh-workspace.ts",
       "./entries/models.ts"
     ],
     "themes": [
@@ -37,8 +36,6 @@
   "dependencies": {
     "@shikijs/cli": "4.5.0",
     "diff": "9.0.0",
-    "shiki": "4.5.0",
-    "ssh-config": "^5.0.3",
-    "ssh2": "^1.17.0"
+    "shiki": "4.5.0"
   }
 }

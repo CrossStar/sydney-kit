@@ -3,20 +3,17 @@ import { lineWriter } from './layout';
 import { clean, textOutput, summary } from './utils';
 import { compact as cfg } from '../../config';
 
-/** Shell rows use execution-owned metadata only, never the current SSH connection. */
-export function renderShellCommand(theme: any, width: number, args: any, result: any, ctx: any, metadata?: any): string[] {
+/** One bash/powershell call: header row, optional expanded command, output tail. */
+export function renderShellCommand(theme: any, width: number, args: any, result: any, ctx: any): string[] {
   if (width <= 0) return [];
-  const m = result?.details?.sydneyShell ?? metadata;
-  const command = String(m?.command ?? args.remoteCommand ?? args.command ?? '').split('\n').map(clean).join('\n');
-  const [program, parameters] = summary('bash', {command}, m?.cwd ?? ctx.cwd ?? '');
+  const command = String(args.command ?? '').split('\n').map(clean).join('\n');
+  const [program, parameters] = summary('bash', {command}, ctx.cwd ?? '');
   const running = !result || ctx.isPartial;
-  const code = result?.details?.exitCode ?? m?.exitCode;
+  const code = result?.details?.exitCode;
   const failed = ctx.isError || result?.isError || (typeof code === 'number' && code !== 0);
   const status = running ? (ctx.executionStarted ? 'running' : '…') : typeof code === 'number' ? `exit ${code}` : failed ? 'failed' : 'ok';
-  const host = m?.host ? clean(String(m.host)) : '';
-  const violet = (s: string) => process.env.NO_COLOR !== undefined ? s : `\x1b[1;38;5;177m${s}\x1b[0m`;
   const prefix = theme.fg(failed ? 'error' : running ? 'dim' : 'success', failed ? '✗' : running ? '…' : '✓') + ' ' + theme.fg('accent', program + ' '.repeat(Math.max(0, cfg.nameWidth - visibleWidth(program))));
-  const suffix = (host ? violet(host) + theme.fg('dim', ' · ') : '') + theme.fg('dim', status + (result ? (ctx.expanded ? ' ▾' : ' ▸') : ''));
+  const suffix = theme.fg('dim', status + (result ? (ctx.expanded ? ' ▾' : ' ▸') : ''));
   const duration = typeof ctx.durationMs === 'number' ? ` · ${Math.round(ctx.durationMs / 100) / 10}s` : '';
   let right = suffix + theme.fg('dim', duration);
   if (visibleWidth(prefix + '  ' + parameters + '  ' + right) > width) right = suffix;
@@ -34,7 +31,7 @@ export function renderShellCommand(theme: any, width: number, args: any, result:
     const rows = command.split('\n');
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i].replace(/^(\s*)("[^"]+"|\S+)/, (_: string, space: string, executable: string) => space + theme.fg('accent', executable));
-      add((i === 0 ? `${host ? host + ':' : ''}${clean(m?.cwd ?? ctx.cwd ?? '')} $ ` : '') + row, undefined, true, true);
+      add((i === 0 ? `${clean(ctx.cwd ?? '')} $ ` : '') + row, undefined, true, true);
     }
     if (cfg.showExpandedArgs) {
       add('参数', 'dim');
