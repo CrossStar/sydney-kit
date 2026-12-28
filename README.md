@@ -17,6 +17,7 @@
 | 状态栏 | 查看模型、思考等级、上下文使用量、当前路径和 Git 分支等信息。 |
 | 图片粘贴 | 按 `Alt+V` 添加真实图片附件，支持连续粘贴多张和整段删除图片占位。终端支持 kitty 剪贴板协议（OSC 5522，如 kitty、较新的 Ghostty）时默认通过终端读取本地剪贴板，SSH 下也无需额外配置，终端自己的粘贴键也能粘贴图片；其他终端按平台读取（Windows、macOS、Linux），SSH 下可用剪贴板桥接。 |
 | 紧凑输出样式（可选） | `/compact-style on` 后，连续的工具调用合并成紧贴的一组，每个工具一行，过长的组折叠中间部分；思考块压成一行 `○ Thought (…)`。默认关闭。 |
+| 上下文用量 | `/context` 显示上下文由哪些部分占用：系统提示词、内置工具、扩展工具、上下文文件、技能和消息，用方格图和数字列出，并按文件、技能、工具和消息类型细分。 |
 | 中转与模型切换 | `/provider` 弹出中转管理窗口：添加时自动拉取模型列表，并可同步、测通、编辑；`Alt+M` 弹出切换窗口，同一模型一键换中转。 |
 
 sydney-kit 不实现其他插件的接口，也不解析其他插件的工具输出：其他插件的工具保留各自的渲染器，没有渲染器时使用通用的一行摘要。
@@ -139,6 +140,17 @@ Git 和手动目录安装均通过 `package.json` 默认加载三个入口（不
 
 `/ephemeral` 或 `Alt+E` 切换当前会话为临时会话，状态栏显示 Nerd Font 垃圾桶图标（`nf-fa-trash`，U+F1F8）。临时会话在退出 Pi，或用 `/new`、`/resume`、`/fork` 离开它时删除会话文件，因此不会出现在 `/resume` 和 `/sessions` 里；`/reload` 不删除。状态按分支保存，`/tree` 跳到开启之前的分支即恢复为普通会话。删除时优先使用 `trash`（可从回收站找回），否则直接删除；只删除会话目录中的 `.jsonl` 文件。快捷键和标记在 `config.ts` 的 `ephemeral` 中修改，`features.ephemeral` 关闭此功能。改编自 [pi-ephemeral](https://github.com/w-winter/dot314)（MIT），与它同时安装时请卸载其中一个，否则 `Alt+E` 和 `/ephemeral` 会冲突。
 
+## 上下文用量
+
+`/context` 在对话中插入一张上下文用量卡片（不发送给模型，保存在会话文件中）：
+
+- 方格图：每格约为上下文窗口的 1/200，按类别着色；空闲为 `□`，自动压缩预留的空间为 `▨`（关闭自动压缩时不显示）。
+- 总量：模型已有回复时显示 Pi 报告的数值（最近一次 API 用量加上之后消息的估算，与状态栏相同），并另列分类估算的合计；压缩后、尚无回复时只显示估算。
+- 类别：系统提示词（按 `rules`、`tools`、`docs` 等分段）、内置工具与扩展工具（工具声明的名称、描述和参数）、上下文文件（AGENTS.md 等）、技能（只有名称、描述和路径在上下文中）、消息（用户、助手正文、思考、工具调用、工具结果，工具结果再按工具名细分）。
+- 折叠时每类最多列出 5 项，`Ctrl+O` 展开全部。
+
+系统提示词和工具取自会话记录中最终发给模型的系统消息（按顺序重放补丁），首次请求前则用 Pi 当前的系统提示词和激活工具。估算方式与 Pi 相同（字符数 / 4，图片按 4800 字符），与模型实际分词有出入。`config.ts` 的 `context` 可调整方格行列数、符号和折叠时的条目数，`features.context` 关闭此功能。
+
 ## 紧凑输出样式
 
 默认关闭。执行 `/compact-style on` 打开、`/compact-style off` 关闭，不带参数则切换；选择保存在 `~/.pi/agent/sydney-kit/compact-style.json`，重启后保持。打开后：
@@ -180,6 +192,7 @@ export const features = {
   models: true,          // /provider 中转管理与 Alt+M 模型切换
   compactStyle: true,    // 提供 /compact-style 紧凑输出样式（需同时开启 compact）
   ephemeral: true,       // /ephemeral 与 Alt+E 临时会话
+  context: true,         // /context 上下文用量
 };
 ```
 
@@ -213,11 +226,12 @@ export const features = {
 
 ## 项目开发
 
-根目录的 `index.ts` 是兼容组合入口，`entries/` 提供三个独立入口，`entries/shared/` 通过共享事件总线协调注册并在关闭时清理；`config.ts` 是统一配置入口。源码按职责划分：
+根目录的 `index.ts` 是兼容组合入口，`entries/` 提供四个独立入口，`entries/shared/` 通过共享事件总线协调注册并在关闭时清理；`config.ts` 是统一配置入口。源码按职责划分：
 
 | 目录 | 职责 | 扩展方式 |
 | --- | --- | --- |
 | `src/sessions` | 会话搜索、标题生成与只读快照；临时会话（`ephemeral.ts`） | 通过 interface 入口注册 |
+| `src/context` | `/context`：`analyze.ts` 按类别估算（纯函数），`view.ts` 绘制方格图与明细 | 只读取 Pi 公开接口（会话投影、系统提示词选项、工具列表、设置） |
 | `src/ui` | 状态栏、用户消息、运行状态；`editor.ts` 统一组装输入框 | 输入框功能以“底座”或“装饰器”加入 `EditorPipeline`，不直接调用 `setEditorComponent` |
 | `src/tools` | 紧凑工具输出：`catalog.ts` 列出 Pi 内置工具，`presenters/` 只为内置工具生成摘要，`status` / `layout` / `body` 负责表头与正文 | 只为 Pi 内置工具和本插件自己的工具加 presenter；其他插件的工具不按名称特殊处理 |
 | `src/rendering` | Shiki 高亮、`diff/`（行模型与上下 / 双栏视图） | 视图只消费 `diff/model.ts` 的行模型 |

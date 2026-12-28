@@ -85,3 +85,12 @@
 - 显示层：去掉对 `remote` 工具名的特判，以及 `sydneyShell`/`sydneyWrite`/`sydneyDiffPatch`/`sydneyNewFile` 字段；write/edit 差异只读宿主约定的 `details.patch`。
 - 已接受的损失：只装 sydney-kit 时本地 `write` 不再显示修改前后对比（卡片显示"written · N 行"和内容预览）；命令卡片不再显示主机标签（主机在 pi-ssh 底栏显示）。
 - `scripts/preview-write.mjs` 中的 SSH 状态示例随之过时，仅供手动查看。
+
+## /context 命令（类似 Claude Code 的 /context）
+
+- 新入口 `entries/context.ts`（`features.context`），实现在 `src/context/`：`analyze.ts` 纯函数估算，`view.ts` 方格图与明细，`index.ts` 注册命令与条目渲染器。
+- 数据只取公开接口：`sessionManager.buildSessionProjection().messages`（重放 system 消息得到实际发送的分段与工具声明）、`getSystemPromptOptions()`（上下文文件、技能明细）、`getAllTools()` 的 `sourceInfo.path` 以 `builtin:` 开头判断内置工具、`getContextUsage()`、`getSettings().compaction` 计算压缩预留。首次请求前没有 system 消息时，拆分 `getSystemPrompt()`。
+- 报告用 `appendEntry` + `registerEntryRenderer` 显示（不进模型上下文），Ctrl+O 展开全部明细；非 TUI 模式用 notify 输出纯文本。
+- 颜色：Pi 主题会把多个 token 映射到同一颜色（dark 下 accent = syntaxType），按候选列表贪心挑选互不相同的颜色；不能按 theme 对象缓存（切换主题时对象不变）。测试覆盖 dark/light 两个内置主题。
+- 测试：tests/context.test.mjs（真实 buildSystemPromptSections、SessionManager、estimateTokens 对照）。core.test 的全部关闭开关列表加入 `features.context`。
+- 待做：在真实 Pi 中 /reload 后执行 /context 看效果（未验证）。
