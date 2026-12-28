@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { matchesKey } from '@earendil-works/pi-tui';
 import { context as config } from '../../config';
 import { analyzeContext, reserveFor, type ContextReport, type ToolDecl } from './analyze';
 import { renderPlain, renderReport } from './view';
@@ -32,7 +33,24 @@ export function buildReport(pi: ExtensionAPI, ctx: ExtensionCommandContext): Con
 
 export default function contextCommand(pi: ExtensionAPI) {
   let shown: ExtensionContext | undefined;
-  const close = () => { shown?.ui.setWidget(WIDGET_KEY, undefined); shown = undefined; };
+  let stopListening: (() => void) | undefined;
+  let overlayOpen: () => boolean = () => false;
+  const close = () => {
+    stopListening?.(); stopListening = undefined;
+    shown?.ui.setWidget(WIDGET_KEY, undefined); shown = undefined;
+  };
+  // Esc closes the panel. Terminal input listeners run before the focused component, so the key is consumed only
+  // when idle, with no overlay and an empty editor: then it does not also count toward Pi's double-Esc action.
+  // Otherwise it passes through, so Esc still interrupts the agent, closes a dialog or dismisses autocomplete.
+  const listen = (ctx: ExtensionContext) => {
+    if (stopListening || typeof ctx.ui.onTerminalInput !== 'function') return;
+    stopListening = ctx.ui.onTerminalInput(data => {
+      if (!matchesKey(data, 'escape')) return undefined;
+      const consume = (ctx.isIdle?.() ?? true) && !overlayOpen() && !(ctx.ui.getEditorText?.() ?? '');
+      close();
+      return consume ? { consume: true } : undefined;
+    });
+  };
 
   pi.registerEntryRenderer<ContextReport>(ENTRY_TYPE, (entry, options, theme) => {
     const report = entry.data;
@@ -42,7 +60,7 @@ export default function contextCommand(pi: ExtensionAPI) {
 
   // A widget above the editor: no scrolling, and not part of the transcript or the model context.
   pi.registerCommand('context', {
-    description: '显示上下文占用（再次执行关闭；/context all 显示全部明细）',
+    description: '显示上下文占用（Esc 或再次执行关闭；/context all 显示全部明细）',
     getArgumentCompletions: prefix => 'all'.startsWith(prefix) ? [{ value: 'all', label: 'all', description: '显示全部明细' }] : null,
     handler: async (args, ctx) => {
       const all = args.trim() === 'all';
@@ -50,15 +68,16 @@ export default function contextCommand(pi: ExtensionAPI) {
       if (shown && !all) { close(); return; }
       const report = buildReport(pi, ctx);
       shown = ctx;
-      ctx.ui.setWidget(WIDGET_KEY, (tui, theme) => ({
+      listen(ctx);
+      ctx.ui.setWidget(WIDGET_KEY, (tui, theme) => (overlayOpen = () => tui.hasOverlay?.() ?? false, {
         invalidate() {},
         // Leave room for the editor and footer so the whole report stays on screen without scrolling.
-        render: (width: number) => renderReport(report, theme as any, width - 2, config, all, '/context all', '再次执行 /context 或发送消息后关闭',
+        render: (width: number) => renderReport(report, theme as any, width - 2, config, all, '/context all', 'Esc 关闭',
           Math.max(12, (tui.terminal?.rows ?? 40) - config.reservedRows)).map(line => ' ' + line),
       }));
     },
   });
   // Sending a message closes the report; it describes the context before that message.
   pi.on('input', (event) => { if (event.source === 'interactive' && !event.text.trim().startsWith('/context')) close(); });
-  pi.on('session_start', () => { shown = undefined; });
+  pi.on('session_start', () => { stopListening = undefined; shown = undefined; }); // Pi drops widgets and input listeners on reload/switch
 }

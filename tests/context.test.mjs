@@ -146,8 +146,12 @@ try {
     getContextUsage: () => ({ tokens: 4321, contextWindow: 200000, percent: 2 }), ui: { notify() { throw Error('tui uses entry'); } },
   };
   let widget, widgetKey;
-  const ui = { notify() { throw Error('tui uses a widget'); }, setWidget: (key, content) => { widgetKey = key; widget = content; } };
-  const tui = { terminal: { rows: 30 } };
+  let inputHandlers = [];
+  const ui = { notify() { throw Error('tui uses a widget'); }, setWidget: (key, content) => { widgetKey = key; widget = content; },
+    onTerminalInput: h => { inputHandlers.push(h); return () => { inputHandlers = inputHandlers.filter(x => x !== h); }; } };
+  const press = data => inputHandlers.map(h => h(data)).find(Boolean);
+  let overlay = false;
+  const tui = { terminal: { rows: 30 }, hasOverlay: () => overlay };
   await registered.command[1].handler('', { ...ctx, ui });
   assert.equal(widgetKey, WIDGET_KEY);
   assert.equal(typeof widget, 'function', 'component factory: not limited to 10 lines like string arrays');
@@ -171,6 +175,32 @@ try {
   // Sending a message closes it.
   handlers.input({ source: 'interactive', text: 'hello' });
   assert.equal(widget, undefined, 'closed on input');
+  assert.equal(inputHandlers.length, 0, 'key listener removed with the panel');
+  // Esc closes it: consumed while idle, passed through while the agent runs (Esc still interrupts).
+  let idle = true;
+  const escCtx = { ...ctx, ui, isIdle: () => idle };
+  await registered.command[1].handler('', escCtx);
+  assert.equal(inputHandlers.length, 1);
+  assert.equal(press('a'), undefined, 'other keys pass through');
+  assert.equal(typeof widget, 'function');
+  assert.deepEqual(press('\x1b'), { consume: true });
+  assert.equal(widget, undefined, 'Esc closes');
+  assert.equal(inputHandlers.length, 0);
+  await registered.command[1].handler('all', escCtx);
+  await registered.command[1].handler('all', escCtx);
+  assert.equal(inputHandlers.length, 1, 'one listener even when reopened');
+  idle = false;
+  assert.equal(press('\x1b'), undefined, 'busy: Esc not consumed');
+  assert.equal(widget, undefined);
+  idle = true; overlay = true;
+  await registered.command[1].handler('', escCtx);
+  widget(tui, theme);
+  assert.equal(press('\x1b'), undefined, 'overlay open: Esc reaches the dialog');
+  assert.equal(widget, undefined);
+  overlay = false;
+  await registered.command[1].handler('', { ...escCtx, ui: { ...ui, getEditorText: () => '/mo' } });
+  assert.equal(press('\x1b'), undefined, 'editor has text (autocomplete may be open): Esc passes through');
+  assert.equal(widget, undefined);
   assert.deepEqual(registered.command[1].getArgumentCompletions('a').map(i => i.value), ['all']);
   // Entries written by the previous version still render.
   const old = { type: 'custom', customType: ENTRY_TYPE, data: JSON.parse(JSON.stringify(A.analyzeContext(input))) };
@@ -179,5 +209,5 @@ try {
   let notified;
   await registered.command[1].handler('', { ...ctx, mode: 'print', ui: { notify: t => notified = t } });
   assert.ok(notified.includes('消息'));
-  console.log('PASS context: replay, categories, estimate parity, allocation, columns, height cap, widget toggle');
+  console.log('PASS context: replay, categories, estimate parity, allocation, columns, height cap, widget toggle, Esc');
 } finally { fs.rmSync(temp, { recursive: true, force: true }); }

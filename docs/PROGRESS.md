@@ -94,4 +94,5 @@
 - 颜色：Pi 主题会把多个 token 映射到同一颜色（dark 下 accent = syntaxType），按候选列表贪心挑选互不相同的颜色；不能按 theme 对象缓存（切换主题时对象不变）。测试覆盖 dark/light 两个内置主题。
 - 测试：tests/context.test.mjs（真实 buildSystemPromptSections、SessionManager、estimateTokens 对照）。core.test 的全部关闭开关列表加入 `features.context`。
 - 用户反馈默认明细太多：`context.detailLimit` 默认改为 0，`/context` 只显示方格图与图例，`/context all` 显示明细。
+- Esc 关闭：`ctx.ui.onTerminalInput`（在焦点组件之前运行）。仅在空闲、无 overlay（`tui.hasOverlay()`）、输入框为空时 consume，避免计入双击 Esc；否则放行，保证中断/关弹窗/关补全仍有效。监听器随面板关闭移除。
 - 待做：在真实 Pi 中 /reload 后执行 /context 看效果（未验证）。
