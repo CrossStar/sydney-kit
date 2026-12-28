@@ -135,6 +135,10 @@ Git 和手动目录安装均通过 `package.json` 默认加载三个入口（不
 
 标题生成使用当前模型的 `modelRegistry.complete`，缺少该能力或模型时跳过。`session.autoName` 默认 `true`；`session.transcriptChars` 默认 `12000`，限制发送的用户／助手文字；`session.timeoutMs` 默认 `15000`。关闭自动命名仍可使用上述命令，关闭 `features.sessions` 则停用整个功能。
 
+### 临时会话
+
+`/ephemeral` 或 `Alt+E` 切换当前会话为临时会话，状态栏显示 `儚`。临时会话在退出 Pi，或用 `/new`、`/resume`、`/fork` 离开它时删除会话文件，因此不会出现在 `/resume` 和 `/sessions` 里；`/reload` 不删除。状态按分支保存，`/tree` 跳到开启之前的分支即恢复为普通会话。删除时优先使用 `trash`（可从回收站找回），否则直接删除；只删除会话目录中的 `.jsonl` 文件。快捷键和标记在 `config.ts` 的 `ephemeral` 中修改，`features.ephemeral` 关闭此功能。改编自 [pi-ephemeral](https://github.com/w-winter/dot314)（MIT），与它同时安装时请卸载其中一个，否则 `Alt+E` 和 `/ephemeral` 会冲突。
+
 ## 紧凑输出样式
 
 默认关闭。执行 `/compact-style on` 打开、`/compact-style off` 关闭，不带参数则切换；选择保存在 `~/.pi/agent/sydney-kit/compact-style.json`，重启后保持。打开后：
@@ -175,6 +179,7 @@ export const features = {
   pasteImage: true,      // 剪贴板图片粘贴
   models: true,          // /provider 中转管理与 Alt+M 模型切换
   compactStyle: true,    // 提供 /compact-style 紧凑输出样式（需同时开启 compact）
+  ephemeral: true,       // /ephemeral 与 Alt+E 临时会话
 };
 ```
 
@@ -212,7 +217,7 @@ export const features = {
 
 | 目录 | 职责 | 扩展方式 |
 | --- | --- | --- |
-| `src/sessions` | 会话搜索、标题生成与只读快照 | 通过 interface 入口注册 |
+| `src/sessions` | 会话搜索、标题生成与只读快照；临时会话（`ephemeral.ts`） | 通过 interface 入口注册 |
 | `src/ui` | 状态栏、用户消息、运行状态；`editor.ts` 统一组装输入框 | 输入框功能以“底座”或“装饰器”加入 `EditorPipeline`，不直接调用 `setEditorComponent` |
 | `src/tools` | 紧凑工具输出：`catalog.ts` 列出 Pi 内置工具，`presenters/` 只为内置工具生成摘要，`status` / `layout` / `body` 负责表头与正文 | 只为 Pi 内置工具和本插件自己的工具加 presenter；其他插件的工具不按名称特殊处理 |
 | `src/rendering` | Shiki 高亮、`diff/`（行模型与上下 / 双栏视图） | 视图只消费 `diff/model.ts` 的行模型 |
