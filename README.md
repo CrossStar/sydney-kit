@@ -137,7 +137,7 @@ Git 和手动目录安装均通过 `package.json` 默认加载三个入口（不
 
 ### 临时会话
 
-`/ephemeral` 或 `Alt+E` 切换当前会话为临时会话，状态栏显示 `儚`。临时会话在退出 Pi，或用 `/new`、`/resume`、`/fork` 离开它时删除会话文件，因此不会出现在 `/resume` 和 `/sessions` 里；`/reload` 不删除。状态按分支保存，`/tree` 跳到开启之前的分支即恢复为普通会话。删除时优先使用 `trash`（可从回收站找回），否则直接删除；只删除会话目录中的 `.jsonl` 文件。快捷键和标记在 `config.ts` 的 `ephemeral` 中修改，`features.ephemeral` 关闭此功能。改编自 [pi-ephemeral](https://github.com/w-winter/dot314)（MIT），与它同时安装时请卸载其中一个，否则 `Alt+E` 和 `/ephemeral` 会冲突。
+`/ephemeral` 或 `Alt+E` 切换当前会话为临时会话，状态栏显示 Nerd Font 沙漏图标（`nf-fa-hourglass_half`，U+F252）。临时会话在退出 Pi，或用 `/new`、`/resume`、`/fork` 离开它时删除会话文件，因此不会出现在 `/resume` 和 `/sessions` 里；`/reload` 不删除。状态按分支保存，`/tree` 跳到开启之前的分支即恢复为普通会话。删除时优先使用 `trash`（可从回收站找回），否则直接删除；只删除会话目录中的 `.jsonl` 文件。快捷键和标记在 `config.ts` 的 `ephemeral` 中修改，`features.ephemeral` 关闭此功能。改编自 [pi-ephemeral](https://github.com/w-winter/dot314)（MIT），与它同时安装时请卸载其中一个，否则 `Alt+E` 和 `/ephemeral` 会冲突。
 
 ## 紧凑输出样式
 
