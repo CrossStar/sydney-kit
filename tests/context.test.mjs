@@ -12,14 +12,14 @@ const jiti = createJiti(import.meta.url, { alias: {
   '@earendil-works/pi-tui': hostPath('pi-tui/dist/index.js'),
 } });
 const host = await hostImport('pi-coding-agent/dist/index.js');
-const { SessionManager, initTheme, estimateTokens, buildSessionContext } = host;
+const { SessionManager, initTheme, estimateTokens } = host;
 const { buildSystemPromptSections } = await hostImport('pi-coding-agent/dist/core/system-prompt.js');
 initTheme('dark');
 const { theme } = await hostImport('pi-coding-agent/dist/modes/interactive/theme/theme.js');
 const { visibleWidth } = await hostImport('pi-tui/dist/index.js');
 const A = await jiti.import(projectRoot + '/src/context/analyze.ts');
 const V = await jiti.import(projectRoot + '/src/context/view.ts');
-const { default: register, ENTRY_TYPE } = await jiti.import(projectRoot + '/src/context/index.ts');
+const { default: register, ENTRY_TYPE, WIDGET_KEY } = await jiti.import(projectRoot + '/src/context/index.ts');
 const strip = s => s.replace(/\x1b\[[0-9;]*m/g, '').replace(/\x1b\][^\x07]*\x07/g, '');
 
 try {
@@ -90,8 +90,25 @@ try {
   assert.ok(wide.some(l => l.includes('5k / 200k tokens（2.5%）')));
   assert.ok(wide.some(l => l.includes('压缩预留：16k')));
   assert.ok(wide.some(l => l.includes('另外')), 'collapsed view truncates lists');
-  const full = V.renderReport(r, theme, 120, style, true, '').map(strip);
-  assert.ok(!full.some(l => l.includes('另外')));
+  const full = V.renderReport(r, theme, 120, style, true, '/context all').map(strip);
+  assert.ok(!full.some(l => l.includes('另外') || l.includes('/context all')), 'expanded: no truncation, no hint');
+  // Details pack into side-by-side columns when wide, one column when narrow.
+  const blocks = [['A', ' a1'], ['B', ' b1', ' b2'], ['C', ' c1']];
+  const packed = V.packColumns(blocks, 100, 10, 20);
+  assert.equal(packed.length, 3, 'three columns, height of the tallest block');
+  assert.ok(packed[0].startsWith('A') && packed[0].includes('B') && packed[0].includes('C'));
+  assert.equal(V.packColumns(blocks, 15, 10, 20).length, 3 + 1 + 2 + 1 + 2, 'single column with blank separators');
+  assert.ok(V.packColumns(blocks, 100, 10, 20).every(l => visibleWidth(l) <= 100));
+  // Height cap: shrink per-category lists to fit the terminal; never exceed maxRows.
+  const big = A.analyzeContext({ ...input, messages: [messages[0], ...Array.from({ length: 30 }, (_, i) => ({ role: 'toolResult', toolName: 'tool' + i, content: 'x'.repeat(100 + i) }))] });
+  for (const maxRows of [40, 26, 20]) for (const width of [60, 100, 160]) {
+    const lines = V.renderReport(big, theme, width, { ...style, detailLimit: 5 }, false, '/context all', 'note', maxRows);
+    assert.ok(lines.length <= maxRows, `rows ${lines.length} <= ${maxRows} at width ${width}`);
+    assert.ok(lines.map(strip).some(l => l.includes('/context all')), 'hint when truncated');
+    assert.ok(lines.every(l => visibleWidth(l) <= width));
+  }
+  const roomy = V.renderReport(r, theme, 160, { ...style, detailLimit: 99 }, false, '/context all', '', 200).map(strip);
+  assert.ok(!roomy.some(l => l.includes('/context all')), 'no hint when nothing is hidden');
   assert.equal(V.formatTokens(999), '999'); assert.equal(V.formatTokens(1500), '1.5k'); assert.equal(V.formatTokens(16384), '16k'); assert.equal(V.formatTokens(1_000_000), '1M');
   assert.ok(V.renderPlain({ ...r, contextWindow: 0, actualTokens: null }).includes('约'));
   // Categories get distinct colors in every built-in theme, also distinct from free/reserve cells.
@@ -108,7 +125,9 @@ try {
   const sm = SessionManager.inMemory('/p');
   for (const m of messages.slice(0, 4)) sm.appendMessage(m);
   const registered = {};
+  const handlers = {};
   const pi = {
+    on: (name, f) => handlers[name] = f,
     registerEntryRenderer: (type, f) => registered.renderer = [type, f],
     registerCommand: (name, c) => registered.command = [name, c],
     getAllTools: () => [{ ...tools[0], sourceInfo: { path: 'builtin:read' } }, { ...tools[1], sourceInfo: { path: '/ext/index.ts' } }],
@@ -124,18 +143,35 @@ try {
     getSystemPromptOptions: () => ({ contextFiles, skills }), getSystemPrompt: () => prompt,
     getContextUsage: () => ({ tokens: 4321, contextWindow: 200000, percent: 2 }), ui: { notify() { throw Error('tui uses entry'); } },
   };
-  await registered.command[1].handler('', ctx);
-  const entry = sm.getEntries().find(e => e.type === 'custom' && e.customType === ENTRY_TYPE);
-  assert.ok(entry, 'report stored as custom entry');
-  assert.equal(buildSessionContext(sm.getEntries()).messages.length, 4, 'not in model context');
-  assert.equal(entry.data.actualTokens, 4321);
-  assert.deepEqual(entry.data.details.extensionTools.map(t => t.label), ['ext_tool']);
-  // Entry survives JSON round trip (session file) and renders.
-  const restored = JSON.parse(JSON.stringify(entry));
-  const comp = registered.renderer[1](restored, { expanded: false, keyHint: (_k, d) => `ctrl+o ${d}`, keyText: () => 'ctrl+o' }, theme);
+  let widget, widgetKey;
+  const ui = { notify() { throw Error('tui uses a widget'); }, setWidget: (key, content) => { widgetKey = key; widget = content; } };
+  const tui = { terminal: { rows: 30 } };
+  await registered.command[1].handler('', { ...ctx, ui });
+  assert.equal(widgetKey, WIDGET_KEY);
+  assert.equal(typeof widget, 'function', 'component factory: not limited to 10 lines like string arrays');
+  assert.equal(sm.getEntries().filter(e => e.type === 'custom').length, 0, 'nothing written to the session');
+  let lines = widget(tui, theme).render(120).map(strip);
+  assert.ok(lines.length > 10 && lines.length <= 30 - 8, `fits terminal: ${lines.length}`);
+  assert.ok(lines.some(l => l.includes('4.3k / 200k')), 'uses Pi usage');
+  assert.ok(lines.some(l => l.includes('ext_tool')));
+  assert.ok(lines.every(l => visibleWidth(l) <= 120));
+  // Running /context again closes it; /context all replaces it with the full view.
+  await registered.command[1].handler('', { ...ctx, ui });
+  assert.equal(widget, undefined, 'toggle closes');
+  await registered.command[1].handler('all', { ...ctx, ui });
+  assert.ok(widget(tui, theme).render(120).map(strip).every(l => !l.includes('/context all')));
+  await registered.command[1].handler('all', { ...ctx, ui });
+  assert.equal(typeof widget, 'function', '/context all keeps it open');
+  // Sending a message closes it.
+  handlers.input({ source: 'interactive', text: 'hello' });
+  assert.equal(widget, undefined, 'closed on input');
+  assert.deepEqual(registered.command[1].getArgumentCompletions('a').map(i => i.value), ['all']);
+  // Entries written by the previous version still render.
+  const old = { type: 'custom', customType: ENTRY_TYPE, data: JSON.parse(JSON.stringify(A.analyzeContext(input))) };
+  const comp = registered.renderer[1](old, { expanded: false, keyHint: (_k, d) => `ctrl+o ${d}`, keyText: () => 'ctrl+o' }, theme);
   assert.ok(comp.render(100).map(strip).some(l => l.includes('上下文用量')));
   let notified;
   await registered.command[1].handler('', { ...ctx, mode: 'print', ui: { notify: t => notified = t } });
   assert.ok(notified.includes('消息'));
-  console.log('PASS context: replay, categories, estimate parity, allocation, rendering, command');
+  console.log('PASS context: replay, categories, estimate parity, allocation, columns, height cap, widget toggle');
 } finally { fs.rmSync(temp, { recursive: true, force: true }); }

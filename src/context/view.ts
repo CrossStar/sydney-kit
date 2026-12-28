@@ -87,24 +87,55 @@ function section(title: string, items: Item[], theme: Theme, limit: number, note
   return out;
 }
 
-export function renderDetails(r: ContextReport, theme: Theme, limit: number): string[] {
+/** Detail blocks, one per category; `limit` caps the items listed in each. */
+export function detailBlocks(r: ContextReport, theme: Theme, limit: number): string[][] {
   const d = r.details;
-  const messages: Item[] = messageOrder.filter(k => d.messages[k] > 0).map(k => ({ label: messageLabels[k], tokens: d.messages[k] }));
-  const blocks = [
-    section('系统提示词分段', d.systemSections, theme, limit, r.source === 'current' ? '（尚未发送，按当前提示词估算）' : ''),
+  const messages: Item[] = messageOrder.filter(k => d.messages[k] > 0).map(k => ({ label: messageLabels[k], tokens: d.messages[k] }))
+    .sort((a, b) => b.tokens - a.tokens); // largest first, so a shortened list keeps what matters
+  return [
+    section('系统提示词分段', d.systemSections, theme, limit, r.source === 'current' ? '（尚未发送）' : ''),
     section('上下文文件', d.contextFiles, theme, limit),
-    section('技能', d.skills, theme, limit, `（${d.skillCount} 个，仅名称与描述在上下文中）`),
+    section('技能', d.skills, theme, limit, `（${d.skillCount} 个）`),
     section('扩展工具', d.extensionTools, theme, limit),
     section('内置工具', d.builtinTools, theme, limit),
     section('消息', messages, theme, limit, `（${d.messageCount} 条）`),
     section('工具结果（按工具）', d.toolResultsByTool, theme, limit),
   ].filter(b => b.length);
-  return blocks.flatMap((b, i) => i ? ['', ...b] : b);
 }
 
-export function renderReport(r: ContextReport, theme: Theme, width: number, style: Style, expanded: boolean, hint: string): string[] {
+const pad = (text: string, width: number) => {
+  const t = visibleWidth(text) > width ? truncateToWidth(text, width, '…') : text;
+  return t + ' '.repeat(Math.max(0, width - visibleWidth(t)));
+};
+const COLUMN_GAP = 3;
+
+/** Pack blocks into side-by-side columns (each block goes to the shortest column) to use the terminal width. */
+export function packColumns(blocks: string[][], width: number, minColumn = 26, maxColumn = 44): string[] {
+  if (!blocks.length) return [];
+  const natural = Math.max(...blocks.flat().map(l => visibleWidth(l)));
+  const column = Math.max(minColumn, Math.min(maxColumn, natural));
+  const count = Math.max(1, Math.min(blocks.length, Math.floor((width + COLUMN_GAP) / (column + COLUMN_GAP))));
+  if (count === 1) return blocks.flatMap((b, i) => i ? ['', ...b] : b);
+  const columnWidth = Math.floor((width - COLUMN_GAP * (count - 1)) / count);
+  const columns: string[][] = Array.from({ length: count }, () => []);
+  for (const block of blocks) {
+    const target = columns.reduce((best, c) => c.length < best.length ? c : best, columns[0]);
+    if (target.length) target.push('');
+    target.push(...block);
+  }
+  const height = Math.max(...columns.map(c => c.length));
+  const out: string[] = [];
+  for (let row = 0; row < height; row++) out.push(columns.map(c => pad(c[row] ?? '', columnWidth)).join(' '.repeat(COLUMN_GAP)).trimEnd());
+  return out;
+}
+
+/**
+ * `hint` names the way to show everything (omitted when expanded); `note` is an extra dim line at the end.
+ * `maxRows`, when set and not expanded, shrinks the per-category item count until the report fits.
+ */
+export function renderReport(r: ContextReport, theme: Theme, width: number, style: Style, expanded: boolean, hint: string, note = '', maxRows = Infinity): string[] {
   const grid: string[] = [];
-  if (r.contextWindow > 0) {
+  if (r.contextWindow > 0 && style.cols > 0 && style.rows > 0) {
     const cells = gridCells(r, style.cols * style.rows);
     const colors = palette(theme);
     const glyph = (k: CategoryKey | 'free' | 'reserve') => k === 'free' ? theme.fg('dim', style.free) : k === 'reserve' ? theme.fg('warning', style.reserve) : theme.fg(colors[k], style.used);
@@ -112,20 +143,37 @@ export function renderReport(r: ContextReport, theme: Theme, width: number, styl
   }
   const side = legend(r, theme, style);
   const gridWidth = grid.length ? visibleWidth(grid[0]) : 0;
-  const lines = [theme.fg('accent', theme.bold('上下文用量'))];
+  const head = [theme.fg('accent', theme.bold('上下文用量'))];
   if (grid.length && width >= gridWidth + 3 + 30) {
     const rows = Math.max(grid.length, side.length);
-    for (let i = 0; i < rows; i++) lines.push((grid[i] ?? ' '.repeat(gridWidth)) + '   ' + (side[i] ?? ''));
-  } else lines.push(...grid, ...(grid.length ? [''] : []), ...side);
-  lines.push('');
-  if (expanded) lines.push(...renderDetails(r, theme, Infinity));
-  else lines.push(...renderDetails(r, theme, style.detailLimit), '', theme.fg('dim', `${hint}（显示全部明细）`));
-  lines.push(theme.fg('dim', '按 chars/4 估算，与模型实际分词有出入。'));
+    for (let i = 0; i < rows; i++) head.push((grid[i] ?? ' '.repeat(gridWidth)) + '   ' + (side[i] ?? ''));
+  } else if (grid.length && grid.length + side.length + 5 <= maxRows) head.push(...grid, '', ...side);
+  else head.push(...side); // narrow and short: the legend carries the same numbers
+  const footer = theme.fg('dim', '按 chars/4 估算，与模型实际分词有出入。' + (note ? ' ' + note + '。' : ''));
+
+  let details: string[];
+  let truncated = false;
+  if (expanded) details = packColumns(detailBlocks(r, theme, Infinity), width);
+  else {
+    const room = maxRows - head.length - 4; // blank, details, blank + hint, footer
+    let limit = style.detailLimit;
+    details = packColumns(detailBlocks(r, theme, limit), width);
+    while (details.length > room && limit > 1) details = packColumns(detailBlocks(r, theme, --limit), width);
+    if (details.length > room) details = details.slice(0, Math.max(0, room));
+    const all = packColumns(detailBlocks(r, theme, Infinity), width);
+    truncated = all.length !== details.length || all.some((l, i) => l !== details[i]);
+  }
+  const lines = [...head, ''];
+  if (details.length) lines.push(...details, '');
+  if (truncated && hint) lines.push(theme.fg('dim', `${hint}：显示全部明细`));
+  lines.push(footer);
+  // Last resort for tiny terminals: keep the top, which holds the totals.
+  if (lines.length > maxRows) lines.splice(Math.max(1, maxRows - 1), lines.length - Math.max(1, maxRows - 1), footer);
   return lines.map(line => visibleWidth(line) > width ? truncateToWidth(line, width, '…') : line);
 }
 
 /** Plain text for non-TUI modes. */
 export function renderPlain(r: ContextReport): string {
   const plain: Theme = { fg: (_c, t) => t, bold: t => t };
-  return renderReport(r, plain, 200, { cols: 0, rows: 0, used: '■', free: '□', reserve: '▨', detailLimit: Infinity }, true, '').join('\n');
+  return renderReport(r, plain, 100, { cols: 0, rows: 0, used: '■', free: '□', reserve: '▨', detailLimit: Infinity }, true, '').join('\n');
 }

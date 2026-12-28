@@ -1,9 +1,11 @@
-import type { ExtensionAPI, ExtensionCommandContext } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { context as config } from '../../config';
 import { analyzeContext, reserveFor, type ContextReport, type ToolDecl } from './analyze';
 import { renderPlain, renderReport } from './view';
 
+/** Entries written by earlier versions; still rendered so old sessions display. */
 export const ENTRY_TYPE = 'sydney-kit-context';
+export const WIDGET_KEY = 'sydney-kit-context';
 
 /** Collect inputs from Pi's public API and build a report. */
 export function buildReport(pi: ExtensionAPI, ctx: ExtensionCommandContext): ContextReport {
@@ -29,21 +31,34 @@ export function buildReport(pi: ExtensionAPI, ctx: ExtensionCommandContext): Con
 }
 
 export default function contextCommand(pi: ExtensionAPI) {
-  // The report is a TUI-only transcript entry: kept in the session file, never sent to the model.
+  let shown: ExtensionContext | undefined;
+  const close = () => { shown?.ui.setWidget(WIDGET_KEY, undefined); shown = undefined; };
+
   pi.registerEntryRenderer<ContextReport>(ENTRY_TYPE, (entry, options, theme) => {
     const report = entry.data;
     if (!report?.categories) return undefined;
-    return {
-      invalidate() {},
-      render: (width: number) => renderReport(report, theme as any, width, config, options.expanded, options.keyHint('app.tools.expand', '展开')),
-    };
+    return { invalidate() {}, render: (width: number) => renderReport(report, theme as any, width, config, options.expanded, options.keyHint('app.tools.expand', '展开')) };
   });
+
+  // A widget above the editor: no scrolling, and not part of the transcript or the model context.
   pi.registerCommand('context', {
-    description: '显示当前上下文的占用情况（系统提示词、工具、上下文文件、技能、消息）',
-    handler: async (_args, ctx) => {
+    description: '显示上下文占用（再次执行关闭；/context all 显示全部明细）',
+    getArgumentCompletions: prefix => 'all'.startsWith(prefix) ? [{ value: 'all', label: 'all', description: '显示全部明细' }] : null,
+    handler: async (args, ctx) => {
+      const all = args.trim() === 'all';
+      if (ctx.mode !== 'tui') { ctx.ui.notify(renderPlain(buildReport(pi, ctx)), 'info'); return; }
+      if (shown && !all) { close(); return; }
       const report = buildReport(pi, ctx);
-      if (ctx.mode === 'tui') pi.appendEntry<ContextReport>(ENTRY_TYPE, report);
-      else ctx.ui.notify(renderPlain(report), 'info');
+      shown = ctx;
+      ctx.ui.setWidget(WIDGET_KEY, (tui, theme) => ({
+        invalidate() {},
+        // Leave room for the editor and footer so the whole report stays on screen without scrolling.
+        render: (width: number) => renderReport(report, theme as any, width - 2, config, all, '/context all', '再次执行 /context 或发送消息后关闭',
+          Math.max(12, (tui.terminal?.rows ?? 40) - config.reservedRows)).map(line => ' ' + line),
+      }));
     },
   });
+  // Sending a message closes the report; it describes the context before that message.
+  pi.on('input', (event) => { if (event.source === 'interactive' && !event.text.trim().startsWith('/context')) close(); });
+  pi.on('session_start', () => { shown = undefined; });
 }
