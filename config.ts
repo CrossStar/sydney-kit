@@ -10,9 +10,10 @@ export const pasteImage = { shortcut: 'alt+v' as const, directory: '~/.pi/agent/
 export const models = { shortcut: 'alt+m' as const, recentLimit: 8, fetchTimeoutMs: 15000, probeTimeoutMs: 45000, keepBackups: 10 };
 // Ephemeral sessions (adapted from pi-ephemeral): /ephemeral or the shortcut toggles; the indicator shows in the footer status line.
 export const ephemeral = { shortcut: 'alt+e' as const, indicator: '\uf1f8' };
-// /context: widget above the editor. Grid of cols×rows cells (each ≈ window/cells tokens); detailLimit caps items per
-// category (fewer when the terminal is short); reservedRows keeps that many terminal rows for the editor and footer.
-export const context = { cols: 20, rows: 10, used: '■', free: '□', reserve: '▨', detailLimit: 5, reservedRows: 8 };
+// /context: widget above the editor. Grid of cols×rows cells (each ≈ window/cells tokens). detailLimit: items per category
+// shown by plain /context (0 = summary only; /context all always lists everything); fewer when the terminal is short.
+// reservedRows keeps that many terminal rows for the editor and footer.
+export const context = { cols: 20, rows: 10, used: '■', free: '□', reserve: '▨', detailLimit: 0, reservedRows: 8 };
 export const session = { autoName: true, transcriptChars: 12000, timeoutMs: 15000 };
 export const messageRules = { top: '▔', bottom: '▁' };
 // enabled is the default until /compact-style saves a choice. groupHead + groupTail must be below maxGroup.

@@ -107,6 +107,8 @@ try {
     assert.ok(lines.map(strip).some(l => l.includes('/context all')), 'hint when truncated');
     assert.ok(lines.every(l => visibleWidth(l) <= width));
   }
+  const summary = V.renderReport(r, theme, 120, { ...style, detailLimit: 0 }, false, '/context all', '', 200).map(strip);
+  assert.ok(!summary.some(l => l.includes('└')) && summary.some(l => l.includes('/context all：查看')), 'detailLimit 0: no details');
   const roomy = V.renderReport(r, theme, 160, { ...style, detailLimit: 99 }, false, '/context all', '', 200).map(strip);
   assert.ok(!roomy.some(l => l.includes('/context all')), 'no hint when nothing is hidden');
   assert.equal(V.formatTokens(999), '999'); assert.equal(V.formatTokens(1500), '1.5k'); assert.equal(V.formatTokens(16384), '16k'); assert.equal(V.formatTokens(1_000_000), '1M');
@@ -153,13 +155,17 @@ try {
   let lines = widget(tui, theme).render(120).map(strip);
   assert.ok(lines.length > 10 && lines.length <= 30 - 8, `fits terminal: ${lines.length}`);
   assert.ok(lines.some(l => l.includes('4.3k / 200k')), 'uses Pi usage');
-  assert.ok(lines.some(l => l.includes('ext_tool')));
+  assert.ok(!lines.some(l => l.includes('ext_tool') || l.includes('系统提示词分段')), 'default config: summary only');
+  assert.ok(lines.some(l => l.includes('扩展工具：')), 'legend still lists categories');
+  assert.ok(lines.some(l => l.includes('/context all：查看')), 'hint to details');
   assert.ok(lines.every(l => visibleWidth(l) <= 120));
   // Running /context again closes it; /context all replaces it with the full view.
   await registered.command[1].handler('', { ...ctx, ui });
   assert.equal(widget, undefined, 'toggle closes');
   await registered.command[1].handler('all', { ...ctx, ui });
-  assert.ok(widget(tui, theme).render(120).map(strip).every(l => !l.includes('/context all')));
+  const allLines = widget(tui, theme).render(120).map(strip);
+  assert.ok(allLines.every(l => !l.includes('/context all')));
+  assert.ok(allLines.some(l => l.includes('ext_tool')), '/context all lists details');
   await registered.command[1].handler('all', { ...ctx, ui });
   assert.equal(typeof widget, 'function', '/context all keeps it open');
   // Sending a message closes it.

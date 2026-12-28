@@ -93,4 +93,5 @@
 - ~~报告用 `appendEntry` + `registerEntryRenderer` 插入对话~~：约 50 行，用户需要滚动。改为 `ctx.ui.setWidget` 组件工厂（字符串数组形式会被宿主截到 10 行，组件不受限），显示在输入框上方；明细按宽度分栏（每块放到最短的一栏），按 `tui.terminal.rows - reservedRows` 逐步减少每类条目，仍超出时窄屏去掉方格图、最后截断。再次 /context 或 interactive input 时关闭，`/context all` 全部明细。旧版写入的条目仍注册渲染器以便旧会话显示。非 TUI 模式用 notify 输出纯文本。
 - 颜色：Pi 主题会把多个 token 映射到同一颜色（dark 下 accent = syntaxType），按候选列表贪心挑选互不相同的颜色；不能按 theme 对象缓存（切换主题时对象不变）。测试覆盖 dark/light 两个内置主题。
 - 测试：tests/context.test.mjs（真实 buildSystemPromptSections、SessionManager、estimateTokens 对照）。core.test 的全部关闭开关列表加入 `features.context`。
+- 用户反馈默认明细太多：`context.detailLimit` 默认改为 0，`/context` 只显示方格图与图例，`/context all` 显示明细。
 - 待做：在真实 Pi 中 /reload 后执行 /context 看效果（未验证）。

@@ -157,7 +157,8 @@ export function renderReport(r: ContextReport, theme: Theme, width: number, styl
   else {
     const room = maxRows - head.length - 4; // blank, details, blank + hint, footer
     let limit = style.detailLimit;
-    details = packColumns(detailBlocks(r, theme, limit), width);
+    // detailLimit 0: summary only (grid and legend); details need the expanded view.
+    details = limit > 0 ? packColumns(detailBlocks(r, theme, limit), width) : [];
     while (details.length > room && limit > 1) details = packColumns(detailBlocks(r, theme, --limit), width);
     if (details.length > room) details = details.slice(0, Math.max(0, room));
     const all = packColumns(detailBlocks(r, theme, Infinity), width);
@@ -165,7 +166,7 @@ export function renderReport(r: ContextReport, theme: Theme, width: number, styl
   }
   const lines = [...head, ''];
   if (details.length) lines.push(...details, '');
-  if (truncated && hint) lines.push(theme.fg('dim', `${hint}：显示全部明细`));
+  if (truncated && hint) lines.push(theme.fg('dim', `${hint}：${details.length ? '显示全部明细' : '查看按文件、技能、工具和消息的明细'}`));
   lines.push(footer);
   // Last resort for tiny terminals: keep the top, which holds the totals.
   if (lines.length > maxRows) lines.splice(Math.max(1, maxRows - 1), lines.length - Math.max(1, maxRows - 1), footer);
