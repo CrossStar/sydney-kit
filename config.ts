@@ -9,7 +9,7 @@ export const pasteImage = { shortcut: 'alt+v' as const, directory: '~/.pi/agent/
   osc5522: { enabled: true, pasteEvents: true, queryTimeoutMs: 1500, readTimeoutMs: 30000 } };
 export const models = { shortcut: 'alt+m' as const, recentLimit: 8, fetchTimeoutMs: 15000, probeTimeoutMs: 45000, keepBackups: 10 };
 // Ephemeral sessions (adapted from pi-ephemeral): /ephemeral or the shortcut toggles; the indicator shows in the footer status line.
-export const ephemeral = { shortcut: 'alt+e' as const, indicator: '\uf252' };
+export const ephemeral = { shortcut: 'alt+e' as const, indicator: '\uf1f8' };
 export const session = { autoName: true, transcriptChars: 12000, timeoutMs: 15000 };
 export const messageRules = { top: '▔', bottom: '▁' };
 // enabled is the default until /compact-style saves a choice. groupHead + groupTail must be below maxGroup.

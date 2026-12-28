@@ -37,7 +37,7 @@ try {
   await t.h.session_start({reason:'startup'},t.ctx);
   assert.equal(t.status.ephemeral,undefined);
   await t.commands.ephemeral.handler('',t.ctx);
-  assert.equal(t.status.ephemeral,'\uf252');
+  assert.equal(t.status.ephemeral,'\uf1f8');
   assert.equal(isEphemeral(t.manager.getBranch()),true,'state persisted in the branch');
   await t.h.session_shutdown({reason:'reload'},t.ctx);
   assert.ok(fs.existsSync(t.file),'reload keeps the session');
