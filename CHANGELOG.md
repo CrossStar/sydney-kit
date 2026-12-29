@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 新增 `/cd <目录>`（`src/sessions/cd.ts`，开关 `features.cd`，配置 `cd.completionLimit`）：把当前会话移到另一个工作目录。Pi 没有修改运行中会话目录的接口，因此复制全部条目到目标目录的新会话文件（会话头 `cwd` 为目标目录）并切换过去，原文件移到回收站。参数补全子目录，支持 `~` 和相对路径；内存会话不能切换；被其他扩展取消时删除副本、保留原会话。
+- 新增 `/cd <目录>`（`src/sessions/cd.ts`，开关 `features.cd`，配置 `cd.completionLimit`）：把当前会话移到另一个工作目录。Pi 没有修改运行中会话目录的接口，因此复制全部条目到目标目录的新会话文件（会话头 `cwd` 为目标目录，`parentSession` 指向原文件）并切换过去，原文件移到回收站。参数补全子目录，支持 `~` 和相对路径；内存会话不能切换；被其他扩展取消时删除副本、保留原会话。
 - 新增 `/context`（新入口 `entries/context.ts`，开关 `features.context`，配置 `context`）：以方格图和明细显示上下文占用，分为系统提示词、内置工具、扩展工具、上下文文件、技能和消息，并显示空闲与自动压缩预留。面板显示在输入框上方（widget），按终端宽度分栏、按高度减少条目，不需要滚动；按 Esc、再次执行或发送消息时关闭，默认只显示方格图和类别合计，`/context all` 显示明细（`context.detailLimit` 可让默认视图也列出每类前几项）。不写入会话，不发送给模型。
 - 新增临时会话（改编自 pi-ephemeral，MIT，许可证见 `vendor/pi-ephemeral-LICENSE.txt`）：`/ephemeral` 或 `Alt+E` 切换，退出或离开该会话时删除会话文件；`/reload` 不删除（原插件会删）；只删除会话目录内的 `.jsonl`。开关 `features.ephemeral`，配置 `ephemeral.shortcut`、`ephemeral.indicator`。
 - 移除 SSH 远程工作区（`/remote`、`entries/ssh-workspace.ts`、`vendor/pi-ssh-remote`、`src/ssh`、`docs/SSH.md`），由独立插件 [pi-ssh](https://github.com/CrossStar/pi-ssh) 接替。同时移除本地 `write` 差异快照（`src/tools/write-snapshot.ts`），sydney-kit 不再替换任何工具的执行；`write`/`edit` 差异只来自宿主约定的 `details.patch`。移除配置 `features.ssh`、`diffs.maxSnapshotBytes` 与依赖 `ssh2`、`ssh-config`。

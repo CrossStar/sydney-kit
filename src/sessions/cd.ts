@@ -46,7 +46,8 @@ function isDirectory(path: string): boolean {
  * Write a copy of the current session whose header names `target` as its cwd. Returns the new file.
  * Uses the in-memory entries, so a session not yet written to disk (no conversation) moves too.
  */
-export function copySession(sm: Pick<SessionManager, 'getHeader' | 'getEntries' | 'getSessionDir' | 'getCwd'>, target: string): string {
+export function copySession(sm: Pick<SessionManager, 'getHeader' | 'getEntries' | 'getSessionDir' | 'getCwd' | 'getSessionFile'>, target: string): string {
+  const source = sm.getSessionFile();
   // Keep a custom session directory (--session-dir); otherwise use the target's default directory.
   const defaultDir = SessionManager.create(sm.getCwd()).getSessionDir();
   const customDir = resolve(sm.getSessionDir()) === resolve(defaultDir) ? undefined : sm.getSessionDir();
@@ -55,8 +56,9 @@ export function copySession(sm: Pick<SessionManager, 'getHeader' | 'getEntries' 
   const file = fresh.getSessionFile();
   const header = fresh.getHeader();
   if (!file || !header) throw new Error('cannot create the session file');
-  const parentSession = sm.getHeader()?.parentSession;
-  const lines = [{ ...header, ...(parentSession ? { parentSession } : {}) }, ...sm.getEntries()].map(e => JSON.stringify(e));
+  // parentSession names the file this copy replaces, as Pi's own /fork does; other extensions use it to
+  // recognise the new session as the continuation of the old one.
+  const lines = [{ ...header, ...(source ? { parentSession: resolve(source) } : {}) }, ...sm.getEntries()].map(e => JSON.stringify(e));
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, lines.join('\n') + '\n', { flag: 'wx' });
   return file;

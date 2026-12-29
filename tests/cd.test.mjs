@@ -38,6 +38,7 @@ try {
  assert.deepEqual(reopened.getEntries(),sm.getEntries());
  assert.equal(reopened.getLeafId(),sm.getLeafId());
  assert.notEqual(reopened.getSessionId(),sm.getSessionId());
+ assert.equal(reopened.getHeader().parentSession,sm.getSessionFile(),'parentSession points at the replaced file');
 
  // The command: switches to the copy and trashes the original; refuses non-directories.
  const h={},commands={};
