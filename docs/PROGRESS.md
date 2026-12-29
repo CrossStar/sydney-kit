@@ -1,5 +1,13 @@
 # PROGRESS
 
+## /cd（src/sessions/cd.ts）
+
+- 需求：用 `/cd` 改变 Pi 会话的工作目录。
+- 决策：Pi 无原地改 cwd 的公开接口（`ctx.switchSession` 不暴露 cwdOverride）。做法同 Pi 处理“原目录已删除”的 fork：复制当前会话的内存条目到目标目录（或 `--session-dir`）的新文件，header cwd = 目标，`ctx.switchSession` 过去。用户选择：原文件移到回收站（`trash`，否则删除），避免两边 /resume 重复。
+- 切换后旧 pi/ctx 失效：回收站操作改用 Node `execFile`，不用 `pi.exec`。只有 `withSession` 报告的新 cwd 等于目标时才删原文件；取消时删副本。
+- 已完成：实现、`tests/cd.test.mjs`（真实 SessionManager）、README、CHANGELOG。
+- 待做：在真实 Pi 中 /reload 后试 `/cd`（未验证）。
+
 ## 当前目标：模型与中转管理（entries/models.ts）
 
 需求：让用户快速添加中转（provider）、选择模型。

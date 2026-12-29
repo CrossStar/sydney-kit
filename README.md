@@ -17,6 +17,7 @@
 | 状态栏 | 查看模型、思考等级、上下文使用量、当前路径和 Git 分支等信息。 |
 | 图片粘贴 | 按 `Alt+V` 添加真实图片附件，支持连续粘贴多张和整段删除图片占位。终端支持 kitty 剪贴板协议（OSC 5522，如 kitty、较新的 Ghostty）时默认通过终端读取本地剪贴板，SSH 下也无需额外配置，终端自己的粘贴键也能粘贴图片；其他终端按平台读取（Windows、macOS、Linux），SSH 下可用剪贴板桥接。 |
 | 紧凑输出样式（可选） | `/compact-style on` 后，连续的工具调用合并成紧贴的一组，每个工具一行，过长的组折叠中间部分；思考块压成一行 `○ Thought (…)`。默认关闭。 |
+| 切换工作目录 | `/cd <目录>` 把当前会话移到另一个目录继续，历史、模型和分支都保留；参数支持 Tab 补全子目录、`..` 和 `~`。 |
 | 上下文用量 | `/context` 在输入框上方显示上下文由哪些部分占用：系统提示词、内置工具、扩展工具、上下文文件、技能和消息，用方格图和数字列出，`/context all` 再按文件、技能、工具和消息类型分栏细分。 |
 | 中转与模型切换 | `/provider` 弹出中转管理窗口：添加时自动拉取模型列表，并可同步、测通、编辑；`Alt+M` 弹出切换窗口，同一模型一键换中转。 |
 
@@ -136,6 +137,12 @@ Git 和手动目录安装均通过 `package.json` 默认加载三个入口（不
 
 标题生成使用当前模型的 `modelRegistry.complete`，缺少该能力或模型时跳过。`session.autoName` 默认 `true`；`session.transcriptChars` 默认 `12000`，限制发送的用户／助手文字；`session.timeoutMs` 默认 `15000`。关闭自动命名仍可使用上述命令，关闭 `features.sessions` 则停用整个功能。
 
+### 切换工作目录
+
+`/cd <目录>` 把当前会话的工作目录改为指定目录：相对路径按当前目录解析，支持 `~`，Tab 补全子目录（以 `.` 开头时才列出隐藏目录）。不带参数显示当前目录。
+
+Pi 没有修改运行中会话目录的接口，所以 `/cd` 的做法是：把当前会话的全部条目复制成目标目录下的新会话文件（会话头的 `cwd` 改为目标目录，会话 id 新生成），切换过去，再把原会话文件移到回收站（优先 `trash`），使会话只存在一份。切换后 `/resume` 在新目录下能找到它，在原目录下不再出现。工具、AGENTS.md、技能等按新目录重新加载，与在该目录启动 Pi 相同；新目录首次带有 `.pi` 配置时，Pi 会照常询问是否信任。使用 `--session-dir` 时，会话留在该目录。内存会话（`--no-session`）不能切换。其他扩展取消切换时，复制出的文件被删除，原会话不变。`features.cd` 关闭此功能，`cd.completionLimit` 调整补全条数。
+
 ### 临时会话
 
 `/ephemeral` 或 `Alt+E` 切换当前会话为临时会话，状态栏显示 Nerd Font 垃圾桶图标（`nf-fa-trash`，U+F1F8）。临时会话在退出 Pi，或用 `/new`、`/resume`、`/fork` 离开它时删除会话文件，因此不会出现在 `/resume` 和 `/sessions` 里；`/reload` 不删除。状态按分支保存，`/tree` 跳到开启之前的分支即恢复为普通会话。删除时优先使用 `trash`（可从回收站找回），否则直接删除；只删除会话目录中的 `.jsonl` 文件。快捷键和标记在 `config.ts` 的 `ephemeral` 中修改，`features.ephemeral` 关闭此功能。改编自 [pi-ephemeral](https://github.com/w-winter/dot314)（MIT），与它同时安装时请卸载其中一个，否则 `Alt+E` 和 `/ephemeral` 会冲突。
@@ -193,6 +200,7 @@ export const features = {
   compactStyle: true,    // 提供 /compact-style 紧凑输出样式（需同时开启 compact）
   ephemeral: true,       // /ephemeral 与 Alt+E 临时会话
   context: true,         // /context 上下文用量
+  cd: true,              // /cd 切换会话工作目录
 };
 ```
 
@@ -230,7 +238,7 @@ export const features = {
 
 | 目录 | 职责 | 扩展方式 |
 | --- | --- | --- |
-| `src/sessions` | 会话搜索、标题生成与只读快照；临时会话（`ephemeral.ts`） | 通过 interface 入口注册 |
+| `src/sessions` | 会话搜索、标题生成与只读快照；临时会话（`ephemeral.ts`）；`/cd`（`cd.ts`） | 通过 interface 入口注册 |
 | `src/context` | `/context`：`analyze.ts` 按类别估算（纯函数），`view.ts` 绘制方格图与明细 | 只读取 Pi 公开接口（会话投影、系统提示词选项、工具列表、设置） |
 | `src/ui` | 状态栏、用户消息、运行状态；`editor.ts` 统一组装输入框 | 输入框功能以“底座”或“装饰器”加入 `EditorPipeline`，不直接调用 `setEditorComponent` |
 | `src/tools` | 紧凑工具输出：`catalog.ts` 列出 Pi 内置工具，`presenters/` 只为内置工具生成摘要，`status` / `layout` / `body` 负责表头与正文 | 只为 Pi 内置工具和本插件自己的工具加 presenter；其他插件的工具不按名称特殊处理 |

@@ -9,6 +9,7 @@ import { imageBackspace } from '../src/clipboard/image-editor';
 import registerEditor, { EditorPipeline } from '../src/ui/editor';
 import sessions from '../src/sessions';
 import ephemeral from '../src/sessions/ephemeral';
+import cdCommand from '../src/sessions/cd';
 import { claim } from './shared/registration';
 export default async function(pi: ExtensionAPI) {
   if (!claim(pi, 'interface')) return;
@@ -16,6 +17,7 @@ export default async function(pi: ExtensionAPI) {
   theme(pi);
   if (features.sessions) sessions(pi);
   if (features.ephemeral) ephemeral(pi);
+  if (features.cd) cdCommand(pi);
   if (features.footer) footer(pi);
   if (features.userMessage) userMessage(pi);
   if (features.appearance) editor.setBase(appearance(pi));
