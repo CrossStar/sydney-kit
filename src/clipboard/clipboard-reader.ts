@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,46 @@ export const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp'
 const mimeExtensions: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'image/bmp': '.bmp', 'image/x-bmp': '.bmp', 'image/tiff': '.tiff' };
 const isImagePath = (path: string) => imageExtensions.has(extname(path).toLowerCase());
 export const isWsl = (env = process.env) => Boolean(env.WSL_DISTRO_NAME || env.WSL_INTEROP) || /microsoft/i.test(release());
+/** SSH variables are present. They can be stale: see isRemoteSsh. */
 export const isSsh = (env = process.env) => Boolean(env.SSH_CONNECTION || env.SSH_TTY || env.SSH_CLIENT);
+
+type TcpTables = () => string[] | undefined;
+const procTcp: TcpTables = () => {
+  const tables: string[] = [];
+  for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) { try { tables.push(readFileSync(file, 'utf8')); } catch {} }
+  return tables.length ? tables : undefined;
+};
+/**
+ * The SSH connection named by the environment is still open. Multiplexer servers (zellij, tmux) keep the
+ * environment of the SSH login that started them, so a pane attached later from the local terminal still has
+ * SSH_CONNECTION after that connection closed. Checks the kernel's TCP table for an established connection
+ * with the same ports. When it cannot tell (no ports, no /proc), it assumes the connection is live.
+ */
+export function isRemoteSsh(env = process.env, tables: TcpTables = procTcp): boolean {
+  if (!isSsh(env)) return false;
+  const conn = env.SSH_CONNECTION?.trim().split(/\s+/);
+  const client = env.SSH_CLIENT?.trim().split(/\s+/);
+  const clientPort = Number(conn?.[1] ?? client?.[1]), serverPort = Number(conn?.[3] ?? client?.[2]);
+  if (!Number.isInteger(clientPort) || !Number.isInteger(serverPort) || !clientPort || !serverPort) return true;
+  const text = tables();
+  if (!text) return true;
+  for (const table of text) {
+    for (const line of table.split('\n').slice(1)) {
+      const [, local, remote, state] = line.trim().split(/\s+/);
+      if (state !== '01' || !local || !remote) continue; // 01 = ESTABLISHED
+      if (parseInt(local.split(':')[1] ?? '', 16) === serverPort && parseInt(remote.split(':')[1] ?? '', 16) === clientPort) return true;
+    }
+  }
+  return false;
+}
+
+/** WSLg's Wayland socket, for a local session whose environment lost WAYLAND_DISPLAY (inherited from an old SSH login). */
+export function wslgWayland(env: NodeJS.ProcessEnv, exists: (path: string) => boolean = existsSync): NodeJS.ProcessEnv | undefined {
+  if (env.WAYLAND_DISPLAY) return undefined;
+  if (env.XDG_RUNTIME_DIR && exists(`${env.XDG_RUNTIME_DIR}/wayland-0`)) return { ...env, WAYLAND_DISPLAY: 'wayland-0' };
+  if (exists('/mnt/wslg/runtime-dir/wayland-0')) return { ...env, XDG_RUNTIME_DIR: '/mnt/wslg/runtime-dir', WAYLAND_DISPLAY: 'wayland-0' };
+  return undefined;
+}
 
 /** SSH sessions do not inherit the Windows PATH, so also try the drive mounts directly. */
 export function powershellCandidates(mounts?: string): string[] {
@@ -120,10 +159,11 @@ async function viaWslPowerShell(directory: string, signal: AbortSignal | undefin
 }
 
 type Bridge = (socketPath: string, signal?: AbortSignal) => Promise<{ ext: string; bytes: Buffer }[] | undefined>;
-export async function readUnixClipboard(save: Save, directory: string, signal?: AbortSignal, env = process.env, platform = process.platform, runCommand: Run = run, bridge: Bridge = requestClipboardBridge, nativeRead: typeof viaNative = viaNative, powershell = powershellCandidates()): Promise<string[]> {
+export async function readUnixClipboard(save: Save, directory: string, signal?: AbortSignal, env = process.env, platform = process.platform, runCommand: Run = run, bridge: Bridge = requestClipboardBridge, nativeRead: typeof viaNative = viaNative, powershell = powershellCandidates(), tcpTables: TcpTables = procTcp, exists: (path: string) => boolean = existsSync): Promise<string[]> {
+  const remote = isRemoteSsh(env, tcpTables);
   // Over SSH the user's clipboard is on the client machine; a forwarded bridge socket reaches it.
-  // Also tried without a display, which covers tmux sessions that outlived the SSH variables.
-  if (isSsh(env) || (platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY)) {
+  // Also tried without a display (headless Linux). A stale SSH environment in WSL goes to the local readers.
+  if (remote || (platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY && !(isWsl(env) && wslgWayland(env, exists)))) {
     try {
       const images = await bridge(bridgeSocketPath(env), signal);
       if (images) { const paths: string[] = []; for (const image of images) paths.push(await save(image.bytes, image.ext)); return paths; }
@@ -138,17 +178,20 @@ export async function readUnixClipboard(save: Save, directory: string, signal?: 
     return result;
   }
   const wsl = isWsl(env);
+  // A local WSL session started from an old SSH login has no WAYLAND_DISPLAY; WSLg's socket is still there.
+  if (wsl && !remote) env = wslgWayland(env, exists) ?? env;
   const runWithEnv: Run = (command, args, signal) => runCommand(command, args, signal, env);
   let result: string[] | undefined;
   // WSLg mirrors the Windows host clipboard, so in WSL it is only the user's clipboard outside SSH.
-  if (env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === 'wayland' || (wsl && !isSsh(env))) result = await viaTool(save, signal, runWithEnv, 'wl-paste', ['--list-types'], type => ['--type', type, '--no-newline']);
+  if (env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === 'wayland' || (wsl && !remote)) result = await viaTool(save, signal, runWithEnv, 'wl-paste', ['--list-types'], type => ['--type', type, '--no-newline']);
   if (result === undefined && env.DISPLAY) result = await viaTool(save, signal, runWithEnv, 'xclip', ['-selection', 'clipboard', '-t', 'TARGETS', '-o'], type => ['-selection', 'clipboard', '-t', type, '-o']);
   // Over SSH the Windows host's clipboard is not the user's: Windows port forwarding (netsh portproxy) makes every
   // client, local or remote, appear as the WSL gateway, so the source address cannot tell them apart.
-  if (!result?.length && wsl && !isSsh(env)) result = (await viaWslPowerShell(directory, signal, runWithEnv, powershell)) ?? result;
+  // A stale SSH environment (the connection is gone) is a local session.
+  if (!result?.length && wsl && !remote) result = (await viaWslPowerShell(directory, signal, runWithEnv, powershell)) ?? result;
   if (result === undefined && env.DISPLAY) result = await nativeRead(save);
   if (result !== undefined) return result;
-  if (isSsh(env)) throw new ClipboardUnavailable(`Pi 通过 SSH 运行在远端，未找到剪贴板桥接 ${bridgeSocketPath(env)}：请按 docs/PASTE-IMAGE.md 配置 RemoteForward`);
+  if (remote) throw new ClipboardUnavailable(`Pi 通过 SSH 运行在远端，未找到剪贴板桥接 ${bridgeSocketPath(env)}：请按 docs/PASTE-IMAGE.md 配置 RemoteForward`);
   throw new ClipboardUnavailable('未找到可用的剪贴板工具：Wayland 请安装 wl-clipboard，X11 请安装 xclip');
 }
 

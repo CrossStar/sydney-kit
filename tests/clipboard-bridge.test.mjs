@@ -2,7 +2,8 @@ import {projectRoot,hostPath,hostImport} from './helpers/paths.mjs';import {png}
 import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import net from 'node:net';import {execFileSync,spawn} from 'node:child_process';
 const {createJiti}=await hostImport('pi-coding-agent/dist/core/extensions/jiti-loader.js');
 const jiti=createJiti(import.meta.url,{alias:{'@earendil-works/pi-coding-agent':hostPath('pi-coding-agent/dist/index.js'),'@earendil-works/pi-tui':hostPath('pi-tui/dist/index.js')}});
-const b=await jiti.import(projectRoot+'/src/clipboard/clipboard-bridge.ts');const r=await jiti.import(projectRoot+'/src/clipboard/clipboard-reader.ts');
+const b=await jiti.import(projectRoot+'/src/clipboard/clipboard-bridge.ts');const live=()=>undefined; // TCP table unavailable: the SSH connection is assumed live
+const r=await jiti.import(projectRoot+'/src/clipboard/clipboard-reader.ts');
 const {pasteImage:config}=await jiti.import(projectRoot+'/config.ts');
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'sydney-bridge-test-'));const cleanup=[];
 const freePort=()=>new Promise(res=>{const s=net.createServer().listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>res(p));});});
@@ -22,7 +23,7 @@ try{
  await assert.rejects(fs.stat(owned),'scratch file released after sending');await fs.stat(userFile);
  // Remote side end to end: SSH session finds the forwarded socket and saves real files for prepareImage.
  config.bridgeSocket=socket;paths=[userFile];
- const got=await r.readUnixClipboard(save,temp,undefined,{SSH_CONNECTION:'1 2 3 4',USER:'me'},'linux',async()=>undefined);
+ const got=await r.readUnixClipboard(save,temp,undefined,{SSH_CONNECTION:'1 2 3 4',USER:'me'},'linux',async()=>undefined,undefined,undefined,undefined,live);
  assert.equal(got.length,1);assert.deepEqual(await fs.readFile(got[0]),image);
  // Concurrent requests: the clipboard is read once at a time.
  let release;gate=new Promise(res=>release=res);
@@ -38,11 +39,11 @@ try{
  // Forward exists but the bridge is not running locally: sshd accepts, then closes.
  const deadSock=path.join(temp,'dead.sock');await forward(deadSock,await freePort());
  config.bridgeSocket=deadSock;
- await assert.rejects(r.readUnixClipboard(save,temp,undefined,{SSH_TTY:'/dev/pts/1'},'linux',()=>{}),e=>e instanceof r.ClipboardUnavailable&&/桥接未运行/.test(e.message));
+ await assert.rejects(r.readUnixClipboard(save,temp,undefined,{SSH_TTY:'/dev/pts/1'},'linux',()=>{},undefined,undefined,undefined,live),e=>e instanceof r.ClipboardUnavailable&&/桥接未运行/.test(e.message));
  // No forwarded socket at all.
  assert.equal(await b.requestClipboardBridge(path.join(temp,'missing.sock')),undefined);
  config.bridgeSocket=path.join(temp,'missing-{user}.sock');assert.equal(b.bridgeSocketPath({USER:'alice'}),path.join(temp,'missing-alice.sock'));
- await assert.rejects(r.readUnixClipboard(save,temp,undefined,{SSH_CONNECTION:'1',USER:'alice'},'linux',undefined,b.requestClipboardBridge),e=>e instanceof r.ClipboardUnavailable&&/RemoteForward/.test(e.message));
+ await assert.rejects(r.readUnixClipboard(save,temp,undefined,{SSH_CONNECTION:'1',USER:'alice'},'linux',undefined,b.requestClipboardBridge,undefined,undefined,live),e=>e instanceof r.ClipboardUnavailable&&/RemoteForward/.test(e.message));
  // Real launcher + real X11 clipboard on the "local" side, forwarded socket on the "remote" side.
  let real='skipped (needs Xvfb and xclip)';
  const has=c=>{try{execFileSync('which',[c],{stdio:'ignore'});return true;}catch{return false;}};
@@ -56,7 +57,7 @@ try{
   const launcher=spawn(process.execPath,[projectRoot+'/scripts/clipboard-bridge.mjs','--port',String(bridgePort)],{env,stdio:['ignore','pipe','pipe']});cleanup.push(()=>launcher.kill('SIGTERM'));
   await new Promise((res,rej)=>{let out='';launcher.stdout.on('data',d=>{out+=d;if(out.includes('listening'))res();});launcher.on('exit',c=>rej(Error('bridge exited '+c)));setTimeout(()=>rej(Error('bridge did not start')),15000);});
   const realSock=path.join(temp,'real.sock');await forward(realSock,bridgePort);config.bridgeSocket=realSock;
-  const fetched=await r.readUnixClipboard(save,temp,undefined,{SSH_CONNECTION:'1 2 3 4'},'linux');
+  const fetched=await r.readUnixClipboard(save,temp,undefined,{SSH_CONNECTION:'1 2 3 4'},'linux',undefined,undefined,undefined,undefined,live);
   assert.equal(fetched.length,1);assert.deepEqual(await fs.readFile(fetched[0]),pic);real='passed';
  }
  console.log(`PASS bridge over forwarded Unix socket, image filtering and .jpeg normalization, scratch release, SSH remote read, busy guard, local read error, HTTP probe ignored, bridge-not-running and missing-socket notices; real launcher + X11 clipboard ${real}.`);

@@ -7,7 +7,8 @@ const temp=await fs.mkdtemp(path.join(os.tmpdir(),'sydney-reader-test-'));
 const saved=[];const save=async(bytes,ext)=>{const p=path.join(temp,`clip-${saved.length}${ext}`);await fs.writeFile(p,bytes);saved.push(p);return p;};
 // A fake clipboard tool table: command -> (args) -> Buffer | null (empty/failed) ; missing command -> undefined (ENOENT).
 const fake=table=>async(cmd,args)=>{const tool=table[cmd];if(!tool)return undefined;return tool(args);};
-const linux=(env,table)=>r.readUnixClipboard(save,temp,undefined,{...env},'linux',fake(table),async()=>undefined,async()=>undefined);
+// tcp: the kernel TCP table (live SSH by default: "cannot tell"); exists: WSLg socket probe (none by default).
+const linux=(env,table,{tcp=()=>undefined,exists=()=>false,ps}={})=>r.readUnixClipboard(save,temp,undefined,{...env},'linux',fake(table),async()=>undefined,async()=>undefined,ps,tcp,exists);
 try{
  assert.equal(r.sniffImage(png(2,2)),'.png');assert.equal(r.sniffImage(Buffer.from('II*\0xxxx')),'.tiff');assert.equal(r.sniffImage(Buffer.from('hello')),undefined);
  assert.equal(r.preferredImageType(['TARGETS','image/bmp','image/png;q=1','text/plain']),'image/png;q=1');assert.equal(r.preferredImageType(['text/plain','image/svg+xml']),undefined);
@@ -32,6 +33,34 @@ try{
  let psCalls=0;const counted={...wsl,'wl-paste':()=>{psCalls++;return null;},'powershell.exe':a=>{psCalls++;return wsl['powershell.exe'](a);}};
  await assert.rejects(linux({WSL_DISTRO_NAME:'U',SSH_CONNECTION:'172.24.224.1 6004 172.24.237.166 22'},counted),e=>e instanceof r.ClipboardUnavailable&&/RemoteForward/.test(e.message));
  assert.equal(psCalls,0,'neither WSLg nor the Windows clipboard is read over SSH');
+ // Stale SSH environment: a zellij/tmux server started from an SSH login keeps SSH_CONNECTION after the connection
+ // closed; panes attached later from the local terminal are local. The kernel TCP table decides.
+ const hdr='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n';
+ const row=(lport,rport,st)=>`   0: 3FC76E64:${lport.toString(16).toUpperCase().padStart(4,'0')} 24DD7E64:${rport.toString(16).toUpperCase().padStart(4,'0')} ${st} 00000000:00000000 00:00000000 00000000  1001        0 1 1\n`;
+ const sshEnv={SSH_CONNECTION:'100.126.221.36 55991 100.110.199.63 2222',SSH_TTY:'/dev/pts/3'};
+ assert.equal(r.isRemoteSsh(sshEnv,()=>[hdr+row(2222,55991,'01')]),true,'established: live');
+ assert.equal(r.isRemoteSsh(sshEnv,()=>[hdr+row(2222,55991,'06'),hdr+row(2222,40000,'01')]),false,'TIME_WAIT or another client: stale');
+ assert.equal(r.isRemoteSsh(sshEnv,()=>[hdr]),false,'no connection: stale');
+ assert.equal(r.isRemoteSsh(sshEnv,()=>undefined),true,'no /proc: assume live');
+ assert.equal(r.isRemoteSsh({SSH_TTY:'/dev/pts/3'},()=>[hdr]),true,'no ports to check: assume live');
+ assert.equal(r.isRemoteSsh({SSH_CLIENT:'100.126.221.36 55991 2222'},()=>[hdr+row(2222,55991,'01')]),true,'SSH_CLIENT ports');
+ assert.equal(r.isRemoteSsh({},()=>[hdr]),false);
+ // IPv6 table rows use the same port encoding.
+ assert.equal(r.isRemoteSsh(sshEnv,()=>['',hdr+'   0: 0000000000000000FFFF00003FC76E64:08AE 0000000000000000FFFF000024DD7E64:DAB7 01 0 0 0 0 0 0 0\n']),true);
+ // WSL with a stale SSH environment and no WAYLAND_DISPLAY: WSLg socket found, then the Windows clipboard.
+ psCalls=0;const seen=[];
+ const stale={...counted,'wl-paste':(a)=>{psCalls++;return null;}};
+ const staleFake=async(cmd,args,_signal,env)=>{if(cmd==='wl-paste')seen.push(env.WAYLAND_DISPLAY+'@'+env.XDG_RUNTIME_DIR);return fake(stale)(cmd,args);};
+ const got=await r.readUnixClipboard(save,temp,undefined,{WSL_DISTRO_NAME:'U',...sshEnv,XDG_RUNTIME_DIR:'/run/user/1001'},'linux',staleFake,async()=>{throw Error('bridge must not be tried');},async()=>undefined,undefined,()=>[hdr],p=>p==='/run/user/1001/wayland-0');
+ assert.deepEqual(got,['/mnt/c/x/clipboard-1.png'],'stale SSH in WSL reads the Windows clipboard');
+ assert.equal(psCalls,2,'WSLg then PowerShell');
+ assert.deepEqual(seen,['wayland-0@/run/user/1001'],'WSLg socket restored for wl-paste');
+ assert.equal(r.wslgWayland({WAYLAND_DISPLAY:'w'},()=>true),undefined);
+ assert.deepEqual(r.wslgWayland({},p=>p==='/mnt/wslg/runtime-dir/wayland-0'),{XDG_RUNTIME_DIR:'/mnt/wslg/runtime-dir',WAYLAND_DISPLAY:'wayland-0'});
+ // A live SSH connection in WSL is still remote: no Windows clipboard.
+ psCalls=0;
+ await assert.rejects(r.readUnixClipboard(save,temp,undefined,{WSL_DISTRO_NAME:'U',...sshEnv},'linux',fake(counted),async()=>undefined,async()=>undefined,undefined,()=>[hdr+row(2222,55991,'01')],()=>true),e=>/RemoteForward/.test(e.message));
+ assert.equal(psCalls,0);
  // Real X11 round trip when Xvfb + xclip are installed: put a PNG on the clipboard, read it through the default runner.
  let real='skipped (needs xvfb-run and xclip)';
  const has=c=>{try{execFileSync('which',[c],{stdio:'ignore'});return true;}catch{return false;}};
@@ -45,6 +74,6 @@ try{
    assert.equal(got.length,1);assert.deepEqual(await fs.readFile(got[0]),image);owner.kill();real='passed';
   }finally{x.kill();}
  }
- console.log(`PASS mime sniffing/preference, uri-list parsing, wl-paste image, xclip file list, empty clipboard, Wayland->X11 fallback, missing tools, SSH notice, WSL PowerShell bridge, no host clipboard over SSH; real X11 clipboard ${real}.`);
+ console.log(`PASS mime sniffing/preference, uri-list parsing, wl-paste image, xclip file list, empty clipboard, Wayland->X11 fallback, missing tools, SSH notice, WSL PowerShell bridge, no host clipboard over SSH, stale SSH environment treated as local (TCP table, WSLg socket); real X11 clipboard ${real}.`);
 }finally{await fs.rm(temp,{recursive:true,force:true});}
 process.exit(0);

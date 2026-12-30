@@ -126,7 +126,7 @@ Git 和手动目录安装均通过 `package.json` 默认加载三个入口（不
 - **删除图片**：光标位于图片占位内或末尾时，按 Backspace 删除整个占位。
 - **修改配置**：编辑 `config.ts` 后执行 `/reload`。
 
-图片粘贴需要支持图片输入的模型。Windows 使用 PowerShell，macOS 使用 Pi 自带的原生剪贴板组件；在 macOS 上需要把终端的 Option 键设为 Meta，`Alt+V` 才能生效，也可以把 `pasteImage.shortcut` 改为 `ctrl+v`。Linux 在 Wayland 下需要 `wl-clipboard`，在 X11 下需要 `xclip`；WSL 读取不到图片时，会改从 Windows 剪贴板读取。通过 SSH 运行时，在本地运行 `npm run clipboard-bridge`，并在 SSH 配置中加一行 `RemoteForward`，远端 Pi 就能粘贴本地剪贴板中的图片，配置步骤见 [SSH 图片粘贴](docs/PASTE-IMAGE.md#ssh)。默认将图片长边限制为 2000 像素。未发送图片的关联保存在内存中，执行 `/reload` 或切换会话后，需要重新粘贴草稿中的图片。
+图片粘贴需要支持图片输入的模型。Windows 使用 PowerShell，macOS 使用 Pi 自带的原生剪贴板组件；在 macOS 上需要把终端的 Option 键设为 Meta，`Alt+V` 才能生效，也可以把 `pasteImage.shortcut` 改为 `ctrl+v`。Linux 在 Wayland 下需要 `wl-clipboard`，在 X11 下需要 `xclip`；WSL 读取不到图片时，会改从 Windows 剪贴板读取。zellij、tmux 等会话若最初由 SSH 登录启动，窗格会一直带着当时的 SSH 环境变量；插件检查该 SSH 连接是否仍然存在，连接已断开就按本机处理（WSL 中照常读 WSLg 和 Windows 剪贴板，缺少 `WAYLAND_DISPLAY` 时使用 WSLg 的 socket）。通过 SSH 运行时，在本地运行 `npm run clipboard-bridge`，并在 SSH 配置中加一行 `RemoteForward`，远端 Pi 就能粘贴本地剪贴板中的图片，配置步骤见 [SSH 图片粘贴](docs/PASTE-IMAGE.md#ssh)。默认将图片长边限制为 2000 像素。未发送图片的关联保存在内存中，执行 `/reload` 或切换会话后，需要重新粘贴草稿中的图片。
 
 ## 会话管理
 

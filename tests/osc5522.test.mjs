@@ -209,7 +209,9 @@ try {
     // Over SSH, an unavailable bridge says why the terminal path was skipped.
     const notices = []; ctx.ui.notify = n => notices.push(n);
     const { ClipboardUnavailable } = await jiti.import(projectRoot + '/src/clipboard/clipboard-reader.ts');
-    const saved = process.env.SSH_CONNECTION; process.env.SSH_CONNECTION = '1 2 3 4';
+    // SSH_TTY without ports cannot be checked against the TCP table, so it counts as a live SSH session.
+    const sshKeys = ['SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY'], saved = Object.fromEntries(sshKeys.map(k => [k, process.env[k]]));
+    delete process.env.SSH_CONNECTION; delete process.env.SSH_CLIENT; process.env.SSH_TTY = '/dev/pts/9';
     try {
       const failing = {}; const keys = [];
       paste.default({ on: (n, f) => failing[n] = f, registerShortcut: (k, o) => keys.push(o) },
@@ -218,7 +220,7 @@ try {
       await keys[0].handler(ctx);
       assert.match(notices.at(-1), /未响应 OSC 5522.*未找到剪贴板桥接/);
       failing.session_shutdown();
-    } finally { if (saved === undefined) delete process.env.SSH_CONNECTION; else process.env.SSH_CONNECTION = saved; }
+    } finally { for (const k of sshKeys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } }
     assert.ok(!t.written.includes('\x1b[?5522h'));
     events.session_shutdown();
   }

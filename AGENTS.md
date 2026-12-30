@@ -15,5 +15,5 @@ sydney-kit 只依赖 Pi 宿主（`@earendil-works/pi-coding-agent`、`pi-tui`、
 ## 开发
 
 - 读 `docs/DEVELOPMENT.md`；长任务进度记在 `docs/PROGRESS.md`。
-- 改动后运行 `npm test`，全部通过再提交。
+- 改动后运行 `npm test`，全部通过再提交。用 `npm test` 本身的退出码决定是否提交：不要写成 `npm test | tail … && git commit`，管道的退出码来自 `tail`，测试失败也会提交（需要截断输出时先 `set -o pipefail`）。
 - 新功能尽量放进独立入口（`entries/*.ts`）并在 `config.ts` 的 `features` 中提供开关。

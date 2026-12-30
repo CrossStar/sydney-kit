@@ -39,9 +39,9 @@
 | macOS | pi-tui 公开的 getNativeClipboard：Finder 复制的图片文件优先，其次是截图等图片数据（PNG/TIFF） | Pi 自带原生模块 |
 | Linux Wayland | wl-paste：优先 image/png、jpeg、webp、gif、bmp、tiff，否则读取 text/uri-list 或 x-special/gnome-copied-files 中的图片文件 | wl-clipboard |
 | Linux X11 | xclip，规则同上；缺少 xclip 时退回 Pi 自带的 X11 原生模块 | xclip（推荐） |
-| WSL | 先读取 WSLg；没有图片时通过 interop 调用 powershell.exe 运行同一脚本，并用 wslpath 转换路径。通过 SSH 登录 WSL 时不读取 Windows 剪贴板：Windows 端口转发（netsh portproxy）会让所有客户端都显示为 WSL 网关地址，无法区分本机和其他电脑，因此按其他 SSH 会话处理（OSC 5522 或桥接） | Windows interop |
+| WSL | 先读取 WSLg；没有图片时通过 interop 调用 powershell.exe 运行同一脚本，并用 wslpath 转换路径。通过 SSH 登录 WSL 时不读取 Windows 剪贴板：Windows 端口转发（netsh portproxy）会让所有客户端都显示为 WSL 网关地址，无法区分本机和其他电脑，因此按其他 SSH 会话处理（OSC 5522 或桥接）。是否 SSH 以连接是否仍然存在为准：zellij、tmux 服务端由早先的 SSH 登录启动、之后从本机终端连入时，窗格里的 `SSH_CONNECTION` 已过时，`/proc/net/tcp` 中找不到对应的已建立连接，按本机处理；缺少 `WAYLAND_DISPLAY` 时改用 WSLg 的 `wayland-0` socket | Windows interop |
 
-顺序与 Pi 内置的图片粘贴一致：Wayland 工具不可用时退回 X11，空的 Wayland 剪贴板不会误读旧的 X11 内容。找不到任何可用后端时给出单行提示，说明需要安装的工具；SSH 会话见下文。WSL 分支已用模拟进程测试，尚未在 WSL 实机上验证。
+顺序与 Pi 内置的图片粘贴一致：Wayland 工具不可用时退回 X11，空的 Wayland 剪贴板不会误读旧的 X11 内容。找不到任何可用后端时给出单行提示，说明需要安装的工具；SSH 会话见下文。WSL 分支已在 WSL2（WSLg）实机上验证：过时 SSH 环境下从 Windows 剪贴板读到图片。
 
 macOS 终端默认把 Option+V 当作字符输入；需要在终端设置中把 Option 作为 Meta 键，或将 pasteImage.shortcut 改为 ctrl+v（会覆盖 Pi 内置的 Ctrl+V 粘贴）。
 

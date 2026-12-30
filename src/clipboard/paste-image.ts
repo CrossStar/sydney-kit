@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
 import { convertToPng, resizeImage, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { pasteImage as config } from '../../config';
-import { ClipboardUnavailable, createClipboardReader, isSsh } from './clipboard-reader';
+import { ClipboardUnavailable, createClipboardReader, isRemoteSsh } from './clipboard-reader';
 import { imageTokens, placeholder, tokenKey, withSize } from './image-token';
 import { Osc5522Client, type ReadResult } from './osc5522';
 type Prepared={path:string;mimeType:string;width:number;height:number};
@@ -104,12 +104,12 @@ export default function registerPasteImage(pi:ExtensionAPI, services?:Services){
       if(image)return [await saveTerminalImage(image)];
       // No image type on the user's clipboard. Locally the platform reader can still resolve copied image
       // files; over SSH it would read the server's clipboard, so the terminal's answer is final.
-      return isSsh()?[]:ops.read(signal);
+      return isRemoteSsh()?[]:ops.read(signal);
     }
     try{return await ops.read(signal);}
     catch(error){
       // Say why the terminal path was skipped, so an SSH bridge warning is not the only clue.
-      if(error instanceof ClipboardUnavailable&&isSsh()&&osc.enabled&&terminal&&terminal.supported===false)
+      if(error instanceof ClipboardUnavailable&&isRemoteSsh()&&osc.enabled&&terminal&&terminal.supported===false)
         throw new ClipboardUnavailable(`当前终端未响应 OSC 5522 检测（kitty 0.44.1+ 或较新的 Ghostty 才支持，tmux 通常不转发），已改用剪贴板桥接：${error.message}`);
       throw error;
     }
