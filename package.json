@@ -22,7 +22,8 @@
       "./entries/interface.ts",
       "./entries/tool-view.ts",
       "./entries/models.ts",
-      "./entries/context.ts"
+      "./entries/context.ts",
+      "./entries/secrets.ts"
     ],
     "themes": [
       "./themes/tokyo-night.json"

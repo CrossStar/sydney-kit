@@ -1,5 +1,19 @@
 # PROGRESS
 
+## 密钥（src/secrets/，/secret 与 secret 工具）
+
+- 目标：用户在打码输入框输入各种密钥，加密保存；agent 只拿到名称，bash 中 `$NAME` 按需注入。用户选择：按需占位符注入、主密钥放系统钥匙串。
+- 决策：注入走 `tool_call` 改写 bash 命令（加取值前缀），值经一次性 token + 本地 socket 从 Pi 进程取，不出现在命令文本和会话记录里；`tool_result` 遮盖输出中的值；无法解密时 block。
+- 失败过：测试里用 `spawnSync` 跑 bash 会死锁（socket 服务在同一进程），改为异步 spawn；`fetch.mjs` 加 10 秒超时，socket 服务 `unref`，避免卡住命令或 Pi。
+- 已验证：真实 bash 取值、token 一次性、输出遮盖、打码输入框、WSL 下真实 DPAPI 往返。未在 Pi 实机验证 UI。
+
+## zellij 恢复后接回 pi 会话（src/sessions/zellij-restore.ts）
+
+- 目标：在 zellij 里照常敲 `pi`；开机后 `zellij attach -f <会话>` 恢复时，每个 pi 窗格自动回到原会话。
+- 做法：session_start 把 `#<ID后8位> <会话名>` 写进窗格名（zellij 会保存恢复）；startup 时若是 zellij 恢复执行、当前为空新会话，就从窗格名解析 ID 并 switchSession。quit 时 undo-rename-pane。
+- 待验证：(1) 恢复启动 vs 手动启动的区分；(2) 启动时 switchSession 的副作用；(3) pi 终端标题与窗格名谁优先；(4) 原会话已在别的窗格打开。
+- 状态：实验中。
+
 ## /cd（src/sessions/cd.ts）
 
 - 需求：用 `/cd` 改变 Pi 会话的工作目录。

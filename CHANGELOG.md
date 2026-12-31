@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 新增密钥（新入口 `entries/secrets.ts`，开关 `features.secrets`，配置 `secrets.tokenTtlMs`，实现 `src/secrets/`）：`/secret set|list|rm` 与 agent 工具 `secret`（`list` 只给名称，`request` 弹出打码输入框请用户输入）。值用 AES-256-GCM 加密存于 `sydney-kit/secrets.json`，主密钥在系统钥匙串（Windows/WSL 用 DPAPI，macOS 钥匙串，Linux `secret-tool`，否则 600 文件）。bash 命令引用 `$NAME` 时，`tool_call` 在命令前加取值代码，凭一次性 token 经本地 socket 从 Pi 进程取值并导出，只作用于这一条命令；`tool_result` 把输出中出现的值替换为 `[secret:NAME]`。无法解密时阻止命令并说明原因。
 - 图片粘贴：SSH 环境变量已过时（zellij、tmux 服务端由早先的 SSH 登录启动，连接早已断开，之后从本机终端连入）时按本机处理。按 `SSH_CONNECTION` 的端口在 `/proc/net/tcp`、`/proc/net/tcp6` 中查找仍建立的连接，查不到即视为本机；无法判断时仍按 SSH 处理。WSL 中因此能读取 WSLg 和 Windows 剪贴板，缺少 `WAYLAND_DISPLAY` 时使用 `$XDG_RUNTIME_DIR/wayland-0` 或 `/mnt/wslg/runtime-dir/wayland-0`。连接仍在的 SSH 行为不变。
 - 新增 `/cd <目录>`（`src/sessions/cd.ts`，开关 `features.cd`，配置 `cd.completionLimit`）：把当前会话移到另一个工作目录。Pi 没有修改运行中会话目录的接口，因此复制全部条目到目标目录的新会话文件（会话头 `cwd` 为目标目录，`parentSession` 指向原文件）并切换过去，原文件移到回收站。参数补全子目录，支持 `~` 和相对路径；内存会话不能切换；被其他扩展取消时删除副本、保留原会话。
 - 新增 `/context`（新入口 `entries/context.ts`，开关 `features.context`，配置 `context`）：以方格图和明细显示上下文占用，分为系统提示词、内置工具、扩展工具、上下文文件、技能和消息，并显示空闲与自动压缩预留。面板显示在输入框上方（widget），按终端宽度分栏、按高度减少条目，不需要滚动；按 Esc、再次执行或发送消息时关闭，默认只显示方格图和类别合计，`/context all` 显示明细（`context.detailLimit` 可让默认视图也列出每类前几项）。不写入会话，不发送给模型。
