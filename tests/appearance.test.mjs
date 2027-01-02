@@ -22,6 +22,17 @@ for(const width of [20,80,120]){
  assert.ok(plain[1].includes('中文'),'no blank row above input');
  assert.equal(editor.borderColor('─'),theme.fg('borderMuted','─'));
 }
+// Cursor: a theme-colored blinking block instead of bare reverse video; left to the host when the terminal cursor is shown.
+{const {styleCursor}=await jiti.import(root+'/src/ui/appearance.ts');
+ editor.focused=true;editor.setText('ab');
+ const row=editor.render(40).find(l=>l.includes('ab'));const accent=theme.getFgAnsi('accent');
+ assert.ok(row.includes(accent+'\x1b[7m\x1b[5m \x1b[25m\x1b[27m\x1b[39m'),'end-of-line cursor is an accent block');
+ assert.ok(!row.includes('\x1b_pi:fc'),'fake cursor markers resolved');assert.ok(row.includes('\x1b_pi:c\x07'),'hardware cursor marker kept for IME');
+ assert.equal(styleCursor('x\x1b_pi:fc\x07中\x1b_pi:/fc\x07y','C',false),'xC\x1b[7m中\x1b[27m\x1b[39my');
+ assert.equal(styleCursor('plain','C',true),'plain');
+ const hw=factory({requestRender(){},terminal:{rows:40,columns:80},getShowHardwareCursor:()=>true},getEditorTheme(),new KeybindingsManager());
+ hw.focused=true;hw.setText('ab');assert.ok(hw.render(40).some(l=>l.includes('\x1b_pi:fc\x07')),'hardware cursor: host handles it');
+ editor.focused=false;editor.setText('中文 input test');}
 editor.borderColor=s=>theme.fg('error',s);editor.render(80);
 assert.equal(editor.borderColor('─'),theme.fg('borderMuted','─'),'host color assignment must not desynchronize borders');
 const plain=s=>s.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'');

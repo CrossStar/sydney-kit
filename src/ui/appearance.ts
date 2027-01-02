@@ -4,6 +4,17 @@ import { createPromptEditorClass } from '../../vendor/prompt-editor';
 import { appearance } from '../../config';
 
 type Phase = keyof typeof appearance.statusLabels;
+
+const FAKE_CURSOR = /\x1b_pi:fc\x07(.*?)\x1b_pi:\/fc\x07/gs;
+/**
+ * Draws the editor's fake cursor as a block in a theme color. Reverse video over a foreground color makes the
+ * block that color and the character the terminal background, so it works on any theme. Left alone when the
+ * terminal cursor is shown: the host then drops the focused fake cursor.
+ */
+export function styleCursor(line: string, colorAnsi: string, blink: boolean): string {
+  if (!line.includes('\x1b_pi:fc\x07')) return line;
+  return line.replace(FAKE_CURSOR, (_m, text: string) => `${colorAnsi}\x1b[7m${blink ? '\x1b[5m' : ''}${text}${blink ? '\x1b[25m' : ''}\x1b[27m\x1b[39m`);
+}
 export default function registerAppearance(pi: ExtensionAPI): EditorBase {
   let active = false;
   let phase: Phase = 'working';
@@ -59,9 +70,14 @@ export default function registerAppearance(pi: ExtensionAPI): EditorBase {
         // The host assigns thinking-level border colors on mode changes.
         // This editor deliberately keeps its public borderColor aligned with message rules.
         this.borderColor = text => ctx.ui.theme.fg(appearance.borderColor, text);
-        return super.render(width);
+        const lines = super.render(width);
+        const { cursor } = appearance;
+        if (!cursor.enabled || (this.tuiRef as any)?.getShowHardwareCursor?.()) return lines;
+        const color = ctx.ui.theme.getFgAnsi(cursor.color);
+        return lines.map(line => styleCursor(line, color, cursor.blink));
       }
+      tuiRef: unknown;
     }
-    return (tui, theme, keys) => new MatchedBorderEditor(tui, theme, keys);
+    return (tui, theme, keys) => { const editor = new MatchedBorderEditor(tui, theme, keys); editor.tuiRef = tui; return editor; };
   };
 }
