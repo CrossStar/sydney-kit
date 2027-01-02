@@ -22,17 +22,28 @@ for(const width of [20,80,120]){
  assert.ok(plain[1].includes('中文'),'no blank row above input');
  assert.equal(editor.borderColor('─'),theme.fg('borderMuted','─'));
 }
-// Cursor: a theme-colored blinking block instead of bare reverse video; left to the host when the terminal cursor is shown.
-{const {styleCursor}=await jiti.import(root+'/src/ui/appearance.ts');
+// Cursor: a colored block (default orange #ff8c1a, or a theme token), blinking drawn by the plugin; left to the host with the terminal cursor.
+{const {styleCursor,cursorColorAnsi,CursorBlink}=await jiti.import(root+'/src/ui/appearance.ts');
+ const orange='\x1b[38;2;255;140;26m';
+ assert.equal(cursorColorAnsi('#ff8c1a',()=>'X'),orange);assert.equal(cursorColorAnsi('accent',t=>'<'+t+'>'),'<accent>');
  editor.focused=true;editor.setText('ab');
- const row=editor.render(40).find(l=>l.includes('ab'));const accent=theme.getFgAnsi('accent');
- assert.ok(row.includes(accent+'\x1b[7m\x1b[5m \x1b[25m\x1b[27m\x1b[39m'),'end-of-line cursor is an accent block');
+ const row=editor.render(40).find(l=>l.includes('ab'));
+ assert.ok(row.includes(orange+'\x1b[7m \x1b[27m\x1b[39m'),'end-of-line cursor is an orange block');
  assert.ok(!row.includes('\x1b_pi:fc'),'fake cursor markers resolved');assert.ok(row.includes('\x1b_pi:c\x07'),'hardware cursor marker kept for IME');
- assert.equal(styleCursor('x\x1b_pi:fc\x07中\x1b_pi:/fc\x07y','C',false),'xC\x1b[7m中\x1b[27m\x1b[39my');
- assert.equal(styleCursor('plain','C',true),'plain');
+ assert.equal(styleCursor('x\x1b_pi:fc\x07中\x1b_pi:/fc\x07y','C'),'xC\x1b[7m中\x1b[27m\x1b[39my');
+ assert.equal(styleCursor('x\x1b_pi:fc\x07中\x1b_pi:/fc\x07y','C',false),'x中y','off phase shows the character plainly');
+ assert.equal(styleCursor('plain','C'),'plain');
  const hw=factory({requestRender(){},terminal:{rows:40,columns:80},getShowHardwareCursor:()=>true},getEditorTheme(),new KeybindingsManager());
  hw.focused=true;hw.setText('ab');assert.ok(hw.render(40).some(l=>l.includes('\x1b_pi:fc\x07')),'hardware cursor: host handles it');
- editor.focused=false;editor.setText('中文 input test');}
+ // Blink timing with a fake clock: toggles, input restarts solid, idle stops solid, a dropped editor stops redrawing.
+ let t=0,renders=0;const blink=new CursorBlink(500,3000,()=>renders++,()=>t);
+ assert.equal(blink.frame(true),true);blink.tick();assert.equal(blink.visible,false);blink.tick();assert.equal(blink.visible,true);
+ blink.tick();blink.input();assert.equal(blink.visible,true,'typing shows the cursor');assert.equal(blink.frame(true),true);
+ t=3000;blink.frame(true);blink.tick();assert.equal(blink.visible,true);assert.equal(blink['timer'],undefined,'idle: solid and stopped');
+ t=3001;blink.frame(true);assert.equal(blink['timer'],undefined,'no restart without input');
+ blink.input();blink.frame(true);t=6000;blink.tick();assert.equal(blink['timer'],undefined,'not rendered for a while: stopped');
+ assert.equal(blink.frame(false),true);assert.ok(renders>=4);blink.stop();
+ editor.blink?.stop();hw.blink?.stop();editor.focused=false;editor.setText('中文 input test');}
 editor.borderColor=s=>theme.fg('error',s);editor.render(80);
 assert.equal(editor.borderColor('─'),theme.fg('borderMuted','─'),'host color assignment must not desynchronize borders');
 const plain=s=>s.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'');

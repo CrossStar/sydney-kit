@@ -6,15 +6,49 @@ import { appearance } from '../../config';
 type Phase = keyof typeof appearance.statusLabels;
 
 const FAKE_CURSOR = /\x1b_pi:fc\x07(.*?)\x1b_pi:\/fc\x07/gs;
-/**
- * Draws the editor's fake cursor as a block in a theme color. Reverse video over a foreground color makes the
- * block that color and the character the terminal background, so it works on any theme. Left alone when the
- * terminal cursor is shown: the host then drops the focused fake cursor.
- */
-export function styleCursor(line: string, colorAnsi: string, blink: boolean): string {
-  if (!line.includes('\x1b_pi:fc\x07')) return line;
-  return line.replace(FAKE_CURSOR, (_m, text: string) => `${colorAnsi}\x1b[7m${blink ? '\x1b[5m' : ''}${text}${blink ? '\x1b[25m' : ''}\x1b[27m\x1b[39m`);
+/** Foreground SGR for a theme token or a #rrggbb color. */
+export function cursorColorAnsi(color: string, themeFg: (token: any) => string): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1];
+  if (!hex) return themeFg(color);
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return `\x1b[38;2;${r};${g};${b}m`;
 }
+/**
+ * Draws the editor's fake cursor as a colored block: reverse video over a foreground color makes the block that
+ * color and the character the terminal background, on any theme. visible=false is the blink's off phase: the
+ * character shows plainly. Left alone when the terminal cursor is shown (the host then drops the focused fake cursor).
+ */
+export function styleCursor(line: string, colorAnsi: string, visible = true): string {
+  if (!line.includes('\x1b_pi:fc\x07')) return line;
+  return line.replace(FAKE_CURSOR, (_m, text: string) => visible ? `${colorAnsi}\x1b[7m${text}\x1b[27m\x1b[39m` : text);
+}
+
+/** Blink phase for one editor: on/off every periodMs, restarted solid by input, stopped (solid) after idleMs. */
+export class CursorBlink {
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private lastInput = Date.now();
+  private lastRender = 0;
+  visible = true;
+  constructor(private periodMs: number, private idleMs: number, private requestRender: () => void, private now = () => Date.now()) {}
+  /** Called on every render; returns whether the cursor is drawn this frame. */
+  frame(focused: boolean): boolean {
+    this.lastRender = this.now();
+    if (!focused) { this.stop(); this.visible = true; return true; }
+    if (!this.timer && this.now() - this.lastInput < this.idleMs) this.start();
+    return this.visible;
+  }
+  input() { this.lastInput = this.now(); this.visible = true; this.stop(); }
+  tick() {
+    const now = this.now();
+    // Idle, or this editor is no longer drawn (replaced, session switched): hold solid and stop redrawing.
+    if (now - this.lastInput >= this.idleMs || now - this.lastRender > this.periodMs * 4) { this.visible = true; this.stop(); this.requestRender(); return; }
+    this.visible = !this.visible;
+    this.requestRender();
+  }
+  private start() { this.timer = setInterval(() => this.tick(), this.periodMs); (this.timer as any).unref?.(); }
+  stop() { if (this.timer) clearInterval(this.timer); this.timer = undefined; }
+}
+
 export default function registerAppearance(pi: ExtensionAPI): EditorBase {
   let active = false;
   let phase: Phase = 'working';
@@ -73,11 +107,19 @@ export default function registerAppearance(pi: ExtensionAPI): EditorBase {
         const lines = super.render(width);
         const { cursor } = appearance;
         if (!cursor.enabled || (this.tuiRef as any)?.getShowHardwareCursor?.()) return lines;
-        const color = ctx.ui.theme.getFgAnsi(cursor.color);
-        return lines.map(line => styleCursor(line, color, cursor.blink));
+        const visible = cursor.blink ? this.blink!.frame(Boolean(this.focused)) : true;
+        const color = cursorColorAnsi(cursor.color, token => ctx.ui.theme.getFgAnsi(token));
+        return lines.map(line => styleCursor(line, color, visible));
       }
-      tuiRef: unknown;
+      override handleInput(data: string): void { this.blink?.input(); super.handleInput(data); }
+      tuiRef: any;
+      blink: CursorBlink | undefined;
     }
-    return (tui, theme, keys) => { const editor = new MatchedBorderEditor(tui, theme, keys); editor.tuiRef = tui; return editor; };
+    return (tui, theme, keys) => {
+      const editor = new MatchedBorderEditor(tui, theme, keys);
+      editor.tuiRef = tui;
+      editor.blink = new CursorBlink(appearance.cursor.blinkMs, appearance.cursor.blinkIdleMs, () => tui.requestRender?.());
+      return editor;
+    };
   };
 }
