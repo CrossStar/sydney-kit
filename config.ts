@@ -3,10 +3,13 @@ export const footerConfig = { warningPercent: 80, errorPercent: 90, shortContext
 export const features = { footer: true, compact: true, userMessage: true, appearance: true, diff: true, pasteImage: true, sessions: true, models: true, compactStyle: true, ephemeral: true, context: true, cd: true, secrets: true };
 export const highlighting = { theme: 'github-dark-dimmed', preload: ['typescript','tsx','javascript','json','python','markdown','bash','powershell','yaml'], aliases: {ts:'typescript',js:'javascript',py:'python',md:'markdown',ps1:'powershell',pwsh:'powershell',sh:'bash',shell:'bash',yml:'yaml'} as Record<string,string>, maxChars: 200000, maxLineChars: 2000, cacheEntries: 64 };
 export const diffs = { sideBySide: false, previewLineChars: 300, parsedCacheEntries: 16, sideBySideMinWidth: 72, contextLines: 4, wordCompareLimit: 10000 };
-// cursor: the editor's drawn cursor as a colored block. color: a theme token ('accent') or '#rrggbb'. Blinking is drawn by
-// the plugin (most terminals, Tern included, ignore SGR 5 blink): on/off every blinkMs, solid while typing, and it stops
-// (solid) after blinkIdleMs without input, so an idle Pi does not redraw forever. Not used with Pi's showHardwareCursor.
-export const appearance = { cursor: { enabled: true, color: '#ff8c1a', blink: true, blinkMs: 530, blinkIdleMs: 15000 }, boxedEditor: true, borderColor: 'borderMuted' as const, statusLabels: { working: 'Working…', thinking: 'Thinking…', responding: 'Responding…', tools: 'Running tools…' }, frameIntervalMs: 90, maxHighlightChars: 80000 };
+// cursor.mode 'terminal': the terminal draws the cursor (Pi's hardware cursor is turned on for this session), so terminal
+// effects apply, e.g. Tern's rounded block, smooth blink and glide. The plugin asks for a blinking or steady block
+// (DECSCUSR) and, when color is a '#rrggbb' color, sets its color (OSC 12), restoring both on exit.
+// color '' (default): no color of its own, the cursor is reverse video (the terminal's default cursor in terminal mode).
+// cursor.mode 'drawn': the plugin draws a colored block in the text (square; color may also be a theme token such as
+// 'accent'); blinking is redrawn every blinkMs, solid while typing and after blinkIdleMs without input.
+export const appearance = { cursor: { enabled: true, mode: 'terminal' as 'terminal' | 'drawn', color: '', blink: true, blinkMs: 530, blinkIdleMs: 15000 }, boxedEditor: true, borderColor: 'borderMuted' as const, statusLabels: { working: 'Working…', thinking: 'Thinking…', responding: 'Responding…', tools: 'Running tools…' }, frameIntervalMs: 90, maxHighlightChars: 80000 };
 export const pasteImage = { shortcut: 'alt+v' as const, directory: '~/.pi/agent/sydney-kit/clipboard', retentionDays: 7, maxEdge: 2000, processTimeoutMs: 8000, cleanupIntervalMs: 3600000, maxFileBytes: 50 * 1024 * 1024, bridgePort: 7395, bridgeSocket: '/tmp/sydney-kit-{user}.sock', bridgeTimeoutMs: 30000,
   // Kitty clipboard protocol: read the clipboard through the terminal (works over SSH). pasteEvents turns the terminal's own paste key into image paste.
   osc5522: { enabled: true, pasteEvents: true, queryTimeoutMs: 1500, readTimeoutMs: 30000 } };

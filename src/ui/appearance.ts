@@ -9,7 +9,7 @@ const FAKE_CURSOR = /\x1b_pi:fc\x07(.*?)\x1b_pi:\/fc\x07/gs;
 /** Foreground SGR for a theme token or a #rrggbb color. */
 export function cursorColorAnsi(color: string, themeFg: (token: any) => string): string {
   const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1];
-  if (!hex) return themeFg(color);
+  if (!hex) return color ? themeFg(color) : ''; // '' = plain reverse video
   const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
   return `\x1b[38;2;${r};${g};${b}m`;
 }
@@ -21,6 +21,15 @@ export function cursorColorAnsi(color: string, themeFg: (token: any) => string):
 export function styleCursor(line: string, colorAnsi: string, visible = true): string {
   if (!line.includes('\x1b_pi:fc\x07')) return line;
   return line.replace(FAKE_CURSOR, (_m, text: string) => visible ? `${colorAnsi}\x1b[7m${text}\x1b[27m\x1b[39m` : text);
+}
+
+/** Sequences that make the terminal's own cursor a (blinking) block in the given color, and that undo it. */
+export function terminalCursorSequences(color: string, blink: boolean): { apply: string; restore: string } {
+  const hex = /^#[0-9a-f]{6}$/i.test(color) ? color : undefined;
+  return {
+    apply: `\x1b[${blink ? 1 : 2} q${hex ? `\x1b]12;${hex}\x07` : ''}`,
+    restore: `\x1b[0 q${hex ? '\x1b]112\x07' : ''}`,
+  };
 }
 
 /** Blink phase for one editor: on/off every periodMs, restarted solid by input, stopped (solid) after idleMs. */
@@ -95,7 +104,18 @@ export default function registerAppearance(pi: ExtensionAPI): EditorBase {
   pi.on('agent_end', (_event, ctx) => reset(ctx));
   pi.on('agent_settled', (_event, ctx) => reset(ctx));
   pi.on('session_switch', (_event, ctx) => reset(ctx));
-  pi.on('session_shutdown', (_event, ctx) => reset(ctx));
+
+  // Terminal cursor mode: style the terminal's cursor for the session, put it back on exit.
+  const { cursor } = appearance;
+  const sequences = terminalCursorSequences(cursor.color, cursor.blink);
+  let styled = false;
+  const write = (data: string) => { try { process.stdout.write(data); } catch {} };
+  pi.on('session_start', (_event, ctx) => {
+    if (!cursor.enabled || cursor.mode !== 'terminal' || ctx.mode !== 'tui' || !process.stdout.isTTY) return;
+    write(sequences.apply); styled = true;
+  });
+  pi.on('session_shutdown', (_event, ctx) => { reset(ctx); if (styled) write(sequences.restore); styled = false; });
+  process.once('exit', () => { if (styled) write(sequences.restore); });
 
   return ctx => {
     const Editor = createPromptEditorClass(CustomEditor, text => ctx.ui.theme.fg('accent', text), appearance.boxedEditor);
@@ -106,7 +126,12 @@ export default function registerAppearance(pi: ExtensionAPI): EditorBase {
         this.borderColor = text => ctx.ui.theme.fg(appearance.borderColor, text);
         const lines = super.render(width);
         const { cursor } = appearance;
-        if (!cursor.enabled || (this.tuiRef as any)?.getShowHardwareCursor?.()) return lines;
+        if (cursor.enabled && cursor.mode === 'terminal') {
+          // Re-asserted on every render: /reload re-applies Pi's showHardwareCursor setting after the editor exists.
+          if (this.tuiRef?.getShowHardwareCursor?.() === false) this.tuiRef.setShowHardwareCursor?.(true);
+          return lines;
+        }
+        if (!cursor.enabled || this.tuiRef?.getShowHardwareCursor?.()) return lines;
         const visible = cursor.blink ? this.blink!.frame(Boolean(this.focused)) : true;
         const color = cursorColorAnsi(cursor.color, token => ctx.ui.theme.getFgAnsi(token));
         return lines.map(line => styleCursor(line, color, visible));
@@ -118,6 +143,8 @@ export default function registerAppearance(pi: ExtensionAPI): EditorBase {
     return (tui, theme, keys) => {
       const editor = new MatchedBorderEditor(tui, theme, keys);
       editor.tuiRef = tui;
+      // The terminal draws the cursor at the editor's position (the host then drops the drawn one).
+      if (appearance.cursor.enabled && appearance.cursor.mode === 'terminal') (tui as any).setShowHardwareCursor?.(true);
       editor.blink = new CursorBlink(appearance.cursor.blinkMs, appearance.cursor.blinkIdleMs, () => tui.requestRender?.());
       return editor;
     };

@@ -23,7 +23,15 @@ for(const width of [20,80,120]){
  assert.equal(editor.borderColor('─'),theme.fg('borderMuted','─'));
 }
 // Cursor: a colored block (default orange #ff8c1a, or a theme token), blinking drawn by the plugin; left to the host with the terminal cursor.
-{const {styleCursor,cursorColorAnsi,CursorBlink}=await jiti.import(root+'/src/ui/appearance.ts');
+{const {styleCursor,cursorColorAnsi,CursorBlink,terminalCursorSequences}=await jiti.import(root+'/src/ui/appearance.ts');const {appearance:cfg}=await jiti.import(root+'/config.ts');
+ // Terminal mode (default): the editor turns on the host's hardware cursor and leaves the drawn one to the host.
+ assert.equal(cfg.cursor.mode,'terminal');assert.equal(cfg.cursor.color,'','default: reverse video, no cursor color');assert.equal(cursorColorAnsi('',()=>'X'),'');
+ assert.deepEqual(terminalCursorSequences('',true),{apply:'\x1b[1 q',restore:'\x1b[0 q'},'no OSC 12 without a color');
+ let hwOn=false;const tm=factory({requestRender(){},terminal:{rows:40,columns:80},setShowHardwareCursor:v=>hwOn=v,getShowHardwareCursor:()=>hwOn},getEditorTheme(),new KeybindingsManager());
+ assert.equal(hwOn,true,'hardware cursor turned on');hwOn=false;tm.render(40);assert.equal(hwOn,true,'re-asserted after the host resets it (/reload)');tm.focused=true;tm.setText('ab');assert.ok(tm.render(40).some(l=>l.includes('\x1b_pi:fc\x07')),'host handles the cursor');tm.blink?.stop();
+ assert.deepEqual(terminalCursorSequences('#ff8c1a',true),{apply:'\x1b[1 q\x1b]12;#ff8c1a\x07',restore:'\x1b[0 q\x1b]112\x07'});
+ assert.deepEqual(terminalCursorSequences('accent',false),{apply:'\x1b[2 q',restore:'\x1b[0 q'},'theme tokens cannot be sent as OSC 12');
+ cfg.cursor.mode='drawn';cfg.cursor.color='#ff8c1a';
  const orange='\x1b[38;2;255;140;26m';
  assert.equal(cursorColorAnsi('#ff8c1a',()=>'X'),orange);assert.equal(cursorColorAnsi('accent',t=>'<'+t+'>'),'<accent>');
  editor.focused=true;editor.setText('ab');
@@ -43,7 +51,7 @@ for(const width of [20,80,120]){
  t=3001;blink.frame(true);assert.equal(blink['timer'],undefined,'no restart without input');
  blink.input();blink.frame(true);t=6000;blink.tick();assert.equal(blink['timer'],undefined,'not rendered for a while: stopped');
  assert.equal(blink.frame(false),true);assert.ok(renders>=4);blink.stop();
- editor.blink?.stop();hw.blink?.stop();editor.focused=false;editor.setText('中文 input test');}
+ editor.blink?.stop();hw.blink?.stop();editor.focused=false;editor.setText('中文 input test');cfg.cursor.mode='terminal';cfg.cursor.color='';}
 editor.borderColor=s=>theme.fg('error',s);editor.render(80);
 assert.equal(editor.borderColor('─'),theme.fg('borderMuted','─'),'host color assignment must not desynchronize borders');
 const plain=s=>s.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'');
